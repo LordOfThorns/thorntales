@@ -1,12 +1,15 @@
 /* rich-editor.js — shared by the text and poem editors (texts-read.js, poems.js).
 
-   RichEdit.sanitize(html)          only a small, safe set of tags is kept
+   RichEdit.sanitize(html, { rich })  only a small, safe set of tags is kept
    RichEdit.plain(html)             the text without tags
-   RichEdit.field(container, html, { lines })
+   RichEdit.field(container, html, { lines, rich })
        A field with Bold / Italic buttons (also Ctrl+B / Ctrl+I) and an HTML mode that
        shows the same text as source. Returns { get() } -> sanitized HTML.
        lines: true for poems — the text keeps its line breaks as typed (white-space:
        pre-wrap), Enter adds a new line instead of a new paragraph.
+       rich: true for the notes on the universe (pn-lore.js) — also keeps h2, tables,
+       callouts (<aside class="lore-callout" data-kind>), pictures (<img data-img>, a
+       path in the pn-lore bucket) and links to other notes (href "?lore=<id>").
 */
 (function () {
   'use strict';
@@ -21,7 +24,15 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;',
   }[ch]));
 
-  function sanitize(html) {
+  // extra tags of the rich mode (notes on the universe)
+  const RICH = {
+    H2: 'h2', TABLE: 'table', THEAD: 'thead', TBODY: 'tbody', TR: 'tr', TH: 'th', TD: 'td',
+    CODE: 'code', ASIDE: 'aside', IMG: 'img',
+  };
+  const CALLOUTS = /^(note|info|important|warning|question|tip|quote|abstract|example|danger)$/;
+
+  function sanitize(html, opts = {}) {
+    const rich = !!opts.rich;
     const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
     const walk = (node) => {
       let out = '';
@@ -29,14 +40,26 @@
         if (c.nodeType === 3) { out += esc(c.textContent); continue; }
         if (c.nodeType !== 1) continue;
         if (/^(SCRIPT|STYLE|TEMPLATE|IFRAME|OBJECT|EMBED|NOSCRIPT|SVG|MATH)$/i.test(c.tagName)) continue; // dropped with their content
-        const tag = TAGS[c.tagName];
+        const tag = TAGS[c.tagName] || (rich && RICH[c.tagName]);
+        if (tag === 'img') {
+          // only pictures of the notes: a path in the pn-lore bucket, never an outside address
+          const src = c.getAttribute('data-img') || '';
+          if (/^[a-z0-9][a-z0-9._/-]{0,200}$/i.test(src)) out += `<img data-img="${esc(src)}" alt="${esc(c.getAttribute('alt') || '')}">`;
+          continue;
+        }
         const inner = walk(c);
         if (!tag) { out += inner; continue; }
         if (tag === 'br' || tag === 'hr') { out += `<${tag}>`; continue; }
         if (tag === 'a') {
           const href = c.getAttribute('href') || '';
-          out += /^(https?:|mailto:)/i.test(href)
-            ? `<a href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>` : inner;
+          if (/^(https?:|mailto:)/i.test(href)) out += `<a href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>`;
+          else if (rich && /^(\?lore=[a-z0-9-]*|#)[^"<>\s]*$/i.test(href)) out += `<a href="${esc(href)}">${inner}</a>`;
+          else out += inner;
+          continue;
+        }
+        if (tag === 'aside') {
+          const kind = c.getAttribute('data-kind') || 'note';
+          out += `<aside class="lore-callout" data-kind="${CALLOUTS.test(kind) ? kind : 'note'}">${inner}</aside>`;
           continue;
         }
         if (tag === 'p') {
@@ -57,6 +80,8 @@
 
   function field(container, html, opts = {}) {
     const lines = !!opts.lines;
+    const so = { rich: !!opts.rich };
+    const sanitize = (h) => sanitizeAny(h, so);
     container.innerHTML = `
       <div class="rich${lines ? ' rich--lines' : ''}">
         <div class="rich__bar" role="toolbar">
@@ -84,7 +109,7 @@
         htmlMode = !htmlMode;
         if (htmlMode) {
           const s = sanitize(area.innerHTML);
-          src.value = lines ? s : s.replace(/(<\/(p|blockquote|h3|h4|li|ul|ol)>|<hr>)/g, '$1\n');
+          src.value = lines ? s : s.replace(/(<\/(p|blockquote|h2|h3|h4|li|ul|ol|tr|table|aside)>|<hr>)/g, '$1\n');
           src.style.height = `${Math.max(area.offsetHeight, 200)}px`;
         } else {
           area.innerHTML = sanitize(src.value);
@@ -119,5 +144,6 @@
     return { get: () => sanitize(htmlMode ? src.value : area.innerHTML) };
   }
 
+  const sanitizeAny = sanitize;
   window.RichEdit = { sanitize, plain, field, esc };
 })();

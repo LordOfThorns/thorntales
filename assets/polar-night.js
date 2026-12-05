@@ -1,6 +1,8 @@
 /* polar-night.js — the Polar Night cycle (polar-night.html).
 
-   polar-night.html                         all volumes + "Notes on the universe" (a stub for now)
+   polar-night.html                         all volumes + a link to "Notes on the universe"
+   polar-night.html?lore[=<note>]           notes on the universe (pn-lore.js, uses window.PN)
+   polar-night.html?ws[=<board>]            the workshop: boards of cards (pn-workshop.js)
    polar-night.html?v=<volume>              one volume: its chapters and author notes
    polar-night.html?v=<volume>&e=<entry>    one chapter (with comments) or note
    Admin only:  ?v=new · ?v=<v>&edit · ?v=<v>&e=new&kind=chapter|note · ?v=<v>&e=<e>&edit
@@ -45,6 +47,8 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
     section: params.get('section') === 'old' ? 'old' : 'main', // a new volume: main or "old versions"
     edit: params.has('edit'),
     history: params.has('history'),
+    lore: params.has('lore') ? params.get('lore') : null, // '' = the list of notes
+    ws: params.has('ws') ? params.get('ws') : null, // the workshop: '' = the list of boards
   };
 
   // ---------- URLs and small helpers ----------
@@ -95,11 +99,32 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
     document.title = `${title} · Thorntales`;
   }
   const crumbs = (list) => { if (window.Layout) Layout.setCrumbs(list); };
-  // who sees it: drafts only the admin, 'members' only signed-in readers
-  // who sees it, as a small label: draft (only the admin), reviewers, signed-in readers
+  // who sees it, as a small label: draft (only the admin), reviewers, signed-in readers.
+  // Only the admin sees the labels, and can hide them (labelsToggle).
   const STATUS_LABEL = { draft: 'pn.draft', reviewers: 'pn.reviewers', members: 'pn.members' };
-  const statusMark = (x) => (STATUS_LABEL[x.status]
+  const statusMark = (x) => (isAdmin && STATUS_LABEL[x.status]
     ? ` <span class="pn-status pn-status--${x.status}">${esc(t(STATUS_LABEL[x.status]))}</span>` : '');
+  // a switch in the page header; the choice is kept in this browser
+  const HIDE_KEY = 'pn-hide-status';
+  function labelsToggle() {
+    const top = document.querySelector('.top');
+    if (!isAdmin || !top || top.querySelector('.pn-labels')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pn-labels';
+    const set = (hide) => {
+      document.body.classList.toggle('pn-no-status', hide);
+      btn.textContent = t(hide ? 'pn.labelsShow' : 'pn.labelsHide');
+      btn.setAttribute('aria-pressed', String(hide));
+    };
+    set(localStorage.getItem(HIDE_KEY) === '1');
+    btn.addEventListener('click', () => {
+      const hide = !document.body.classList.contains('pn-no-status');
+      localStorage.setItem(HIDE_KEY, hide ? '1' : '0');
+      set(hide);
+    });
+    top.append(btn);
+  }
 
   // ---------- Data ----------
 
@@ -165,6 +190,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
     if (window.Auth) await soft(Auth.ready, 'auth');
     isAdmin = !!(window.Auth && Auth.profile?.is_admin);
     isReviewer = isAdmin || !!(window.Auth && Auth.profile?.is_reviewer);
+    labelsToggle();
     root.innerHTML = `<p class="text-note">${esc(t('account.loading'))}</p>`;
     try {
       await loadLists();
@@ -183,6 +209,8 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   }
 
   async function route() {
+    if (P.lore !== null && window.PNLore) return PNLore.route(P);
+    if (P.ws !== null && window.PNWorkshop) return PNWorkshop.route(P);
     if (P.v === 'new') return isAdmin ? volumeEditor(null) : cycle();
     if (!P.v) return cycle();
     const vol = volById(P.v);
@@ -236,9 +264,15 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
         ${oldBody}
       </section>
       <section class="pn-universe">
-        <h2 class="pn-universe__title">${esc(t('pn.universe'))}</h2>
-        <p class="pn-universe__text">${esc(t('pn.universeStub'))}</p>
-      </section>`;
+        <h2 class="pn-universe__title"><a href="${esc(`${location.pathname}?lore`)}">${esc(t('pn.universe'))}</a></h2>
+        <p class="pn-universe__text">${esc(t('lore.cardText'))}</p>
+        ${signedIn ? `<p class="pn-universe__go"><a class="btn" href="${esc(`${location.pathname}?lore`)}">${esc(t('lore.open'))}</a></p>`
+          : `<p class="text-note">${esc(t('lore.guest'))} <a href="/login.html?next=${back}">${esc(t('pn.signIn'))}</a></p>`}
+      </section>
+      ${isReviewer ? `<section class="pn-universe pn-workshop-card">
+        <h2 class="pn-universe__title"><a href="${esc(`${location.pathname}?ws`)}">${esc(t('ws.title'))}</a></h2>
+        <p class="pn-universe__text">${esc(t('ws.intro'))}</p>
+      </section>` : ''}`;
   }
 
   // ---------- One volume: contents ----------
@@ -641,8 +675,10 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
 
   // One form for a volume (its description) and for a chapter or note (its text):
   // number, who sees it, Russian original and translations in tabs.
+  // rich: the notes on the universe (tables, callouts, pictures); extraTop: more fields
+  // (HTML) under the number; onSave(d, formElements)
   function editorForm({ title, crumbsList, item, bodyKey, bodyLabel, numDefault, cancelHref, onSave, onDelete,
-    statuses = ['draft', 'members', 'public'] }) {
+    statuses = ['draft', 'members', 'public'], rich = false, extraTop = '', numLabel = t('pn.fieldNum') }) {
     const status = statuses.includes(item?.status) ? item.status : 'draft';
     const st = { v: {} };
     for (const l of LANGS) st.v[l] = { title: '', body: '' };
@@ -658,9 +694,10 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       <form class="panel text-edit pn-edit">
         <div class="text-edit__row">
           <label class="field">
-            <span class="field__label">${esc(t('pn.fieldNum'))}</span>
+            <span class="field__label">${esc(numLabel)}</span>
             <input class="input" name="num" type="number" min="1" max="9999" step="1" value="${esc(String(item?.num ?? numDefault))}">
           </label>
+          ${extraTop}
         </div>
         <fieldset class="pn-edit__who">
           <legend class="field__label">${esc(t('pn.whoSees'))}</legend>
@@ -701,7 +738,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       if (field) saveTab();
       tab = l;
       f.title.value = st.v[l].title;
-      field = RichEdit.field(form.querySelector('.text-edit__body'), st.v[l].body);
+      field = RichEdit.field(form.querySelector('.text-edit__body'), st.v[l].body, { rich });
       drawTabs();
     };
     openTab(ORIG);
@@ -742,7 +779,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
         body: st.v[ORIG].body,
         tr,
         status: f.status.value,
-      });
+      }, f);
       if (err) fail(err);
     });
   }
@@ -827,13 +864,26 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
 
   // ---------- History of an entry (admin) ----------
 
-  async function historyView(vol, x) {
-    header(t('pn.historyTitle', { title: x.title }), `<span class="text-meta">${esc(volLabel(vol))} · ${esc(entryLabel(x))}</span>
-      <a class="poem__edit-btn" href="${esc(url(vol.id, x.id))}">${esc(t('pn.backToEntry'))}</a>`);
-    crumbs([{ label: vol.title, href: url(vol.id) }, { label: x.title, href: url(vol.id, x.id) }, { label: t('pn.history') }]);
+  function historyView(vol, x) {
+    return historyOf({
+      title: x.title,
+      meta: `<span class="text-meta">${esc(volLabel(vol))} · ${esc(entryLabel(x))}</span>`,
+      back: url(vol.id, x.id),
+      crumbsList: [{ label: vol.title, href: url(vol.id) }, { label: x.title, href: url(vol.id, x.id) }, { label: t('pn.history') }],
+      table: 'pn_revisions', key: 'entry_id', id: x.id,
+      restore: (r) => db.from('pn_entries').update({ title: r.title, body: r.body, tr: r.tr }).eq('id', x.id),
+      afterRestore: url(vol.id, x.id, { history: '' }),
+    });
+  }
+
+  // every saved version of a text (chapters and notes on the universe): what changed, restore
+  async function historyOf({ title, meta, back, crumbsList, table, key, id, restore, afterRestore }) {
+    header(t('pn.historyTitle', { title }), `${meta}
+      <a class="poem__edit-btn" href="${esc(back)}">${esc(t('pn.backToEntry'))}</a>`);
+    crumbs(crumbsList);
     root.innerHTML = `<p class="text-note">${esc(t('account.loading'))}</p>`;
-    const { data, error } = await db.from('pn_revisions')
-      .select('id,saved_at,title,body,tr').eq('entry_id', x.id)
+    const { data, error } = await db.from(table)
+      .select('id,saved_at,title,body,tr').eq(key, id)
       .order('saved_at', { ascending: false }).limit(300);
     if (error) { root.innerHTML = `<p class="text-note">${esc(t('pn.loadFailed'))}: ${esc(error.message)}</p>`; return; }
     const revs = data;
@@ -895,9 +945,9 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       if (e.target.closest('[data-act="restore"]')) {
         const r = revs[sel];
         if (!confirm(t('pn.restoreAsk', { date: stamp(r.saved_at) }))) return;
-        const { error: err } = await db.from('pn_entries').update({ title: r.title, body: r.body, tr: r.tr }).eq('id', x.id);
+        const { error: err } = await restore(r);
         if (err) { alert(failed(err)); return; }
-        location.href = url(vol.id, x.id, { history: '' });
+        location.href = afterRestore;
       }
     };
     root.onchange = (e) => {
@@ -1037,6 +1087,15 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
 
     return { count, render };
   })();
+
+  // ---------- What pn-lore.js uses ----------
+
+  window.PN = {
+    root, t, esc, plain, sanitize, header, crumbs, statusMark, soft, notFound, failed, nextNum,
+    editorForm, historyOf, version, langsOf, LANGS, ORIG, siteLang,
+    get isAdmin() { return isAdmin; },
+    get isReviewer() { return isReviewer; },
+  };
 
   // ---------- Start ----------
 

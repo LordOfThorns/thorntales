@@ -10,6 +10,7 @@
          tools/apply-backup.cmd copies this folder over data/ in the repository.
      full/data/...      the same with everything, hidden poems and texts included
      full/supabase/<table>.json   raw rows of every table (comments, profiles, ...)
+     full/pn-lore/img/..., photo/...   maps and portraits of the Polar Night notes
 
    A poem saved on the site is HTML; in a txt file it gets "format: html" unless it is
    plain text (only line breaks). Poems with a restricted tag that exist only in a txt
@@ -110,7 +111,7 @@
       tables[name] = await selectAll(name);
     }
     // newer tables: a missing one (SQL not run yet) does not stop the backup
-    for (const name of ['site_images', 'pn_volumes', 'pn_entries', 'pn_revisions', 'pn_marks']) {
+    for (const name of ['site_images', 'pn_volumes', 'pn_entries', 'pn_revisions', 'pn_marks', 'pn_lore', 'pn_lore_revisions', 'pn_trees', 'pn_boards', 'pn_lines']) {
       try { tables[name] = await selectAll(name); } catch (e) { log(`${name}: ${e.message}`); }
     }
     const restricted = new Set(tables.tag_access.filter((r) => r.mode !== 'public').map((r) => r.tag));
@@ -254,6 +255,23 @@
       add(`full/site-images/${r.key.replace(/[^a-z0-9_-]+/gi, '-')}.${ext}`, img);
     }
 
+    // ----- Polar Night notes: maps in the texts and portraits (private bucket pn-lore) -----
+    if (tables.pn_lore && db.storage) {
+      const paths = new Set();
+      for (const r of tables.pn_lore) {
+        for (const body of [r.body, ...Object.values(r.tr || {}).map((v) => v?.body)]) {
+          for (const m of String(body || '').matchAll(/data-img="([^"]+)"/g)) paths.add(m[1]);
+        }
+        if (r.photo) paths.add(r.photo);
+      }
+      if (paths.size) log(t('admin.stepLoreFiles', { n: paths.size }));
+      for (const p of paths) {
+        const { data, error } = await db.storage.from('pn-lore').download(p);
+        if (error || !data) { log(`pn-lore/${p}: ${error?.message || 'no file'}`); continue; }
+        add(`full/pn-lore/${p}`, new Uint8Array(await data.arrayBuffer()));
+      }
+    }
+
     // ----- raw tables -----
     for (const [name, rows] of Object.entries(tables)) {
       add(`full/supabase/${name}.json`, JSON.stringify(rows, null, 2) + '\n');
@@ -320,7 +338,8 @@
       'site/  - the public data folder with all site edits applied, without hidden poems,',
       '         hidden texts and not public Polar Night. tools/apply-backup.cmd copies it over data/.',
       'full/  - everything: the same files with hidden poems and texts, pictures replaced on the',
-      '         site (full/site-images) and every Supabase',
+      '         site (full/site-images), maps and portraits of the Polar Night notes',
+      '         (full/pn-lore) and every Supabase',
       '         table as JSON (full/supabase). Keep it private.',
       '',
     ].join('\n');

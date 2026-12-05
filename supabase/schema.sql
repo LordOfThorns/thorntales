@@ -834,3 +834,220 @@ create trigger comments_reply_check
   for each row execute function public.comment_reply_check();
 
 grant insert (thread, body, parent_id) on public.comments to authenticated;
+
+
+-- =========================================================
+-- Polar Night: notes on the universe (polar-night.html?lore). Imported on the site from
+-- the author's Obsidian vault (admin: "Load from Obsidian") and edited on the site.
+--   pn_lore:           one note; folder = its section in the vault ("01 Мир", ...),
+--                      num = order inside the folder, body = HTML, source = path in the vault
+--   pn_lore_revisions: every saved version (written by a trigger), like pn_revisions
+--   bucket pn-lore:    pictures of the notes (maps); private, read by signed-in users only
+-- status as for chapters: 'draft' | 'reviewers' | 'members' | 'public' (pn_can_see).
+-- Added 2026-12-05 (run after all the Polar Night blocks above).
+-- =========================================================
+
+create table if not exists public.pn_lore (
+  id         text primary key check (id ~ '^[a-z0-9-]{1,80}$'),
+  folder     text not null default '' check (char_length(folder) <= 100),
+  num        integer not null default 1,
+  title      text not null check (char_length(title) between 1 and 300),
+  body       text not null default '' check (char_length(body) <= 800000),
+  tr         jsonb not null default '{}'::jsonb,
+  status     text not null default 'members' check (status in ('draft', 'reviewers', 'members', 'public')),
+  source     text not null default '' check (char_length(source) <= 300),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists pn_lore_folder on public.pn_lore (folder, num);
+
+create table if not exists public.pn_lore_revisions (
+  id       bigint generated always as identity primary key,
+  note_id  text not null,
+  title    text not null,
+  body     text not null,
+  tr       jsonb not null default '{}'::jsonb,
+  saved_at timestamptz not null default now()
+);
+create index if not exists pn_lore_revisions_note on public.pn_lore_revisions (note_id, saved_at);
+
+drop trigger if exists pn_lore_touch on public.pn_lore;
+create trigger pn_lore_touch
+  before update on public.pn_lore
+  for each row execute function public.touch_comment();
+
+create or replace function public.pn_lore_keep_revision()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT'
+     or new.title is distinct from old.title
+     or new.body is distinct from old.body
+     or new.tr is distinct from old.tr then
+    insert into public.pn_lore_revisions (note_id, title, body, tr)
+    values (new.id, new.title, new.body, new.tr);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists pn_lore_revision on public.pn_lore;
+create trigger pn_lore_revision
+  after insert or update on public.pn_lore
+  for each row execute function public.pn_lore_keep_revision();
+
+alter table public.pn_lore enable row level security;
+alter table public.pn_lore_revisions enable row level security;
+
+drop policy if exists "lore by status" on public.pn_lore;
+create policy "lore by status" on public.pn_lore
+  for select using (public.pn_can_see(status));
+
+drop policy if exists "admin writes lore" on public.pn_lore;
+create policy "admin writes lore" on public.pn_lore
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- the history: the admin, and reviewers for notes they may see
+drop policy if exists "reviewers read lore revisions" on public.pn_lore_revisions;
+create policy "reviewers read lore revisions" on public.pn_lore_revisions
+  for select to authenticated
+  using (
+    public.is_admin()
+    or (public.is_reviewer() and exists (select 1 from public.pn_lore n where n.id = note_id))
+  );
+
+revoke all on public.pn_lore, public.pn_lore_revisions from anon, authenticated;
+grant select on public.pn_lore to anon, authenticated;
+grant insert, update, delete on public.pn_lore to authenticated;
+grant select on public.pn_lore_revisions to authenticated;
+
+-- Pictures of the notes: a private bucket; signed-in users read, only the admin writes
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('pn-lore', 'pn-lore', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "lore images signed-in read" on storage.objects;
+create policy "lore images signed-in read" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'pn-lore');
+
+drop policy if exists "lore images admin insert" on storage.objects;
+create policy "lore images admin insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'pn-lore' and public.is_admin());
+
+drop policy if exists "lore images admin update" on storage.objects;
+create policy "lore images admin update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'pn-lore' and public.is_admin());
+
+drop policy if exists "lore images admin delete" on storage.objects;
+create policy "lore images admin delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'pn-lore' and public.is_admin());
+
+-- Characters and family trees (2026-12-05, after the block above).
+--   pn_lore.kind:  'note' | 'character' | 'character-group' (front matter "type:" in the vault);
+--                  characters are shown as cards with a photo, name and date of birth
+--   pn_lore.born:  date of birth as written (the vault's "born: 3415-12-10")
+--   pn_lore.photo: path of the portrait in the bucket pn-lore (uploaded on the site)
+--   pn_trees:      family trees drawn on the site; data = { people: [...], links: [...] }
+alter table public.pn_lore add column if not exists kind text not null default 'note'
+  check (kind in ('note', 'character', 'character-group'));
+alter table public.pn_lore add column if not exists born text not null default ''
+  check (char_length(born) <= 60);
+alter table public.pn_lore add column if not exists photo text not null default ''
+  check (photo = '' or photo ~ '^photo/[a-z0-9._-]{1,120}$');
+
+create table if not exists public.pn_trees (
+  id         text primary key check (id ~ '^[a-z0-9-]{1,80}$'),
+  num        integer not null default 1,
+  title      text not null check (char_length(title) between 1 and 200),
+  data       jsonb not null default '{}'::jsonb check (pg_column_size(data) < 400000),
+  status     text not null default 'draft' check (status in ('draft', 'reviewers', 'members', 'public')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists pn_trees_touch on public.pn_trees;
+create trigger pn_trees_touch
+  before update on public.pn_trees
+  for each row execute function public.touch_comment();
+
+alter table public.pn_trees enable row level security;
+
+drop policy if exists "trees by status" on public.pn_trees;
+create policy "trees by status" on public.pn_trees
+  for select using (public.pn_can_see(status));
+
+drop policy if exists "admin writes trees" on public.pn_trees;
+create policy "admin writes trees" on public.pn_trees
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+revoke all on public.pn_trees from anon, authenticated;
+grant select on public.pn_trees to anon, authenticated;
+grant insert, update, delete on public.pn_trees to authenticated;
+
+-- Polar Night workshop: boards of cards (polar-night.html?ws). 2026-12-05, after the blocks above.
+--   pn_boards: one board; data = { cards: [...], links: [...] } (pn-workshop.js);
+--              status as everywhere: draft / reviewers / members / public
+--   pn_lines:  storylines with their colours, shared by every board (a card's colour
+--              comes from its line)
+create table if not exists public.pn_boards (
+  id         text primary key check (id ~ '^[a-z0-9-]{1,80}$'),
+  num        integer not null default 1,
+  title      text not null check (char_length(title) between 1 and 200),
+  data       jsonb not null default '{}'::jsonb check (pg_column_size(data) < 2000000),
+  status     text not null default 'draft' check (status in ('draft', 'reviewers', 'members', 'public')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists pn_boards_touch on public.pn_boards;
+create trigger pn_boards_touch
+  before update on public.pn_boards
+  for each row execute function public.touch_comment();
+
+create table if not exists public.pn_lines (
+  id    text primary key check (id ~ '^[a-z0-9-]{1,80}$'),
+  num   integer not null default 1,
+  name  text not null check (char_length(name) between 1 and 100),
+  color text not null default '#7fb2e5' check (color ~ '^#[0-9a-fA-F]{6}$')
+);
+
+alter table public.pn_boards enable row level security;
+alter table public.pn_lines enable row level security;
+
+drop policy if exists "boards by status" on public.pn_boards;
+create policy "boards by status" on public.pn_boards
+  for select using (public.pn_can_see(status));
+
+drop policy if exists "admin writes boards" on public.pn_boards;
+create policy "admin writes boards" on public.pn_boards
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "lines readable" on public.pn_lines;
+create policy "lines readable" on public.pn_lines
+  for select using (true);
+
+drop policy if exists "admin writes lines" on public.pn_lines;
+create policy "admin writes lines" on public.pn_lines
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+revoke all on public.pn_boards, public.pn_lines from anon, authenticated;
+grant select on public.pn_boards, public.pn_lines to anon, authenticated;
+grant insert, update, delete on public.pn_boards, public.pn_lines to authenticated;
