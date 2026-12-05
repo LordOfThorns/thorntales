@@ -1051,3 +1051,11 @@ create policy "admin writes lines" on public.pn_lines
 revoke all on public.pn_boards, public.pn_lines from anon, authenticated;
 grant select on public.pn_boards, public.pn_lines to anon, authenticated;
 grant insert, update, delete on public.pn_boards, public.pn_lines to authenticated;
+
+-- Illustrations of the notes (2026-12-06, last block).
+--   pn_lore.gallery: the author's pictures under a note, in order:
+--                    [{ "path": "art/<id>-<stamp>.webp", "caption": "..." }];
+--                    files live in the private bucket pn-lore, uploaded on the site.
+--                    Not part of the vault, so a re-import from Obsidian keeps them.
+alter table public.pn_lore add column if not exists gallery jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(gallery) = 'array' and pg_column_size(gallery) < 100000);

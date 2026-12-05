@@ -3789,6 +3789,49 @@ textarea.input{
   .lore-portrait{ float: none; width: 62%; margin: 0 auto 18px; }
 }
 
+/* illustrations under a note (pn-lore.js, pn_lore.gallery) */
+.lore-gallery{ clear: both; margin: 28px 0 10px; }
+.lore-gallery__title{ margin: 0 0 14px; font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.lore-gallery__grid{ display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px 16px; align-items: start; }
+.lore-art{ margin: 0; display: grid; gap: 7px; min-width: 0; }
+.lore-art__pic{
+  display: block; width: 100%; padding: 0; cursor: zoom-in; overflow: hidden;
+  border: 1px solid rgba(170, 215, 245, .22); background: rgba(6, 10, 22, .9);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  transition: border-color .15s ease, filter .15s ease;
+}
+.lore-art__pic:hover, .lore-art__pic:focus-visible{ border-color: var(--frost); filter: brightness(1.1); outline: none; }
+.lore-art__pic img{ display: block; width: 100%; height: auto; max-height: 340px; object-fit: cover; margin: 0; border-radius: 0; }
+.lore-art__pic img:not([src]){ min-height: 160px; }
+.lore-art figcaption{ font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.lore-art__cap.input{ box-sizing: border-box; min-height: 0; padding: 7px 9px; border-radius: 8px; font-size: 13.5px; }
+.lore-art__tools{ display: flex; flex-wrap: wrap; gap: 6px; }
+.lore-gallery__add{ margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.lore-gallery__add label{ cursor: pointer; }
+@media (max-width: 520px){
+  .lore-gallery__grid{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; }
+}
+
+.lore-lightbox{
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  padding: 48px 56px; background: rgba(2, 4, 10, .93);
+}
+.lore-lightbox__fig{ margin: 0; display: grid; justify-items: center; gap: 12px; max-width: 100%; max-height: 100%; }
+.lore-lightbox__fig img{ max-width: 100%; max-height: calc(100vh - 150px); object-fit: contain; margin: 0; border-radius: 0; box-shadow: 0 0 0 1px rgba(170, 215, 245, .18); }
+.lore-lightbox__fig figcaption{ max-width: 720px; text-align: center; color: var(--ink); font-size: 15px; line-height: 1.5; }
+.lore-lightbox__nav, .lore-lightbox__close{
+  position: absolute; border: 0; background: none; color: rgba(200, 225, 245, .75);
+  font-size: 44px; line-height: 1; cursor: pointer; padding: 6px 12px;
+}
+.lore-lightbox__nav:hover, .lore-lightbox__close:hover{ color: var(--frost); }
+.lore-lightbox__nav--prev{ left: 6px; top: 50%; transform: translateY(-50%); }
+.lore-lightbox__nav--next{ right: 6px; top: 50%; transform: translateY(-50%); }
+.lore-lightbox__close{ top: 6px; right: 8px; font-size: 38px; }
+@media (max-width: 520px){
+  .lore-lightbox{ padding: 52px 10px 40px; }
+  .lore-lightbox__nav{ top: auto; bottom: 2px; transform: none; }
+}
+
 /* family trees (pn-tree.js) */
 .lore-trees .lore-list{ columns: 1; }
 .tree-form{ margin-bottom: 14px; }

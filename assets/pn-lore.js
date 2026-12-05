@@ -297,6 +297,7 @@
       root.innerHTML = `
         ${inTrees.length ? `<p class="lore-in-trees text-meta">${esc(t('tree.section'))}: ${inTrees.map((tr) => `<a href="${esc(treeUrl(tr.id))}">${esc(tr.title)}</a>`).join(', ')}</p>` : ''}
         <article class="text-body pn-text lore-text" lang="${v.lang}">${portrait}${rich(v.body)}</article>
+        ${galleryHtml(x)}
         <nav class="catalog-pager">
           ${prev ? `<a class="catalog-pager__link catalog-pager__link--prev" href="${esc(loreUrl(prev.id))}">
             <span class="catalog-pager__hint">${esc(t('pn.prev'))}</span>
@@ -342,6 +343,7 @@
         x.photo = '';
         draw();
       });
+      galleryWire(x, root.querySelector('.lore-gallery'), draw);
       if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
     };
     draw();
@@ -349,6 +351,123 @@
       const b = e.target.closest('[data-act="lang"]');
       if (b) { shown = b.dataset.lang; draw(); }
     };
+  }
+
+  // ---------- illustrations under a note (pn_lore.gallery) ----------
+  // The author's own pictures with captions. They are kept apart from the body,
+  // so a re-import from Obsidian never touches them.
+
+  const artList = (x) => (Array.isArray(x.gallery) ? x.gallery : []).filter((a) => a && a.path);
+
+  function galleryHtml(x) {
+    const list = artList(x);
+    if (!list.length && !PN.isAdmin) return '';
+    const tiles = list.map((a, i) => `
+      <figure class="lore-art" data-i="${i}">
+        <button class="lore-art__pic" type="button" data-act="artOpen" aria-label="${esc(a.caption || t('lore.art'))}"><img data-photo="${esc(a.path)}" alt="${esc(a.caption || '')}"></button>
+        ${PN.isAdmin ? `
+          <textarea class="input lore-art__cap" rows="2" data-act="artCap" placeholder="${esc(t('lore.artCaption'))}">${esc(a.caption || '')}</textarea>
+          <span class="lore-art__tools">
+            <button class="poem__edit-btn" type="button" data-act="artMove" data-d="-1" title="${esc(t('lore.artLeft'))}" ${i ? '' : 'disabled'}>←</button>
+            <button class="poem__edit-btn" type="button" data-act="artMove" data-d="1" title="${esc(t('lore.artRight'))}" ${i < list.length - 1 ? '' : 'disabled'}>→</button>
+            <button class="poem__edit-btn" type="button" data-act="artDel">${esc(t('lore.artDel'))}</button>
+          </span>` : (a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : '')}
+      </figure>`).join('');
+    return `
+      <section class="lore-gallery">
+        ${list.length ? `<h2 class="lore-gallery__title">${esc(t('lore.art'))}</h2><div class="lore-gallery__grid">${tiles}</div>` : ''}
+        ${PN.isAdmin ? `<p class="lore-gallery__add">
+          <label class="poem__edit-btn">${esc(t('lore.artAdd'))}<input type="file" accept="image/*" multiple hidden data-act="artAdd"></label>
+          <span class="lore-gallery__busy text-note" hidden>${esc(t('lore.photoBusy'))}</span></p>` : ''}
+      </section>`;
+  }
+
+  function galleryWire(x, box, redraw) {
+    if (!box) return;
+    showPhotos(box);
+    const save = async (list) => {
+      const { error } = await db.from('pn_lore').update({ gallery: list }).eq('id', x.id);
+      if (error) { alert(PN.failed(error)); return false; }
+      x.gallery = list;
+      return true;
+    };
+    box.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const i = +b.closest('.lore-art')?.dataset.i;
+      const list = artList(x).slice();
+      if (b.dataset.act === 'artOpen') lightbox(list, i);
+      else if (b.dataset.act === 'artMove') {
+        const j = i + +b.dataset.d;
+        if (j < 0 || j >= list.length) return;
+        [list[i], list[j]] = [list[j], list[i]];
+        if (await save(list)) redraw();
+      } else if (b.dataset.act === 'artDel') {
+        if (!confirm(t('lore.artDelAsk'))) return;
+        const [gone] = list.splice(i, 1);
+        if (await save(list)) { db.storage.from(BUCKET).remove?.([gone.path]); redraw(); }
+      }
+    });
+    // captions are saved when the field loses focus
+    box.addEventListener('change', async (e) => {
+      if (e.target.dataset.act === 'artCap') {
+        const i = +e.target.closest('.lore-art').dataset.i;
+        const list = artList(x).map((a) => ({ ...a }));
+        list[i].caption = e.target.value.trim().slice(0, 1000);
+        await save(list);
+      } else if (e.target.dataset.act === 'artAdd') {
+        const files = [...e.target.files];
+        if (!files.length) return;
+        const busy = box.querySelector('.lore-gallery__busy');
+        busy.hidden = false;
+        const list = artList(x).slice();
+        for (const [k, file] of files.entries()) {
+          const blob = await shrink(file, 2000);
+          const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+          const path = `art/${x.id}-${Date.now().toString(36)}${k}.${ext}`;
+          const up = await db.storage.from(BUCKET).upload(path, blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
+          if (up.error) { busy.textContent = PN.failed(up.error); return; }
+          list.push({ path, caption: '' });
+        }
+        if (await save(list)) redraw();
+      }
+    });
+  }
+
+  // a picture over the page: arrows / Esc, click outside closes
+  function lightbox(list, start) {
+    let i = start;
+    const box = document.createElement('div');
+    box.className = 'lore-lightbox';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const show = () => {
+      const a = list[i];
+      box.innerHTML = `
+        <figure class="lore-lightbox__fig">
+          <img src="${esc(signed.get(a.path) || '')}" alt="${esc(a.caption || '')}">
+          ${a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : ''}
+        </figure>
+        ${list.length > 1 ? `<button class="lore-lightbox__nav lore-lightbox__nav--prev" type="button" data-go="-1" aria-label="${esc(t('lore.artPrev'))}">‹</button>
+        <button class="lore-lightbox__nav lore-lightbox__nav--next" type="button" data-go="1" aria-label="${esc(t('lore.artNext'))}">›</button>` : ''}
+        <button class="lore-lightbox__close" type="button" data-close aria-label="${esc(t('lore.artClose'))}">×</button>`;
+    };
+    const go = (d) => { i = (i + d + list.length) % list.length; show(); };
+    const close = () => { box.remove(); document.removeEventListener('keydown', key); };
+    const key = (e) => {
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft' && list.length > 1) go(-1);
+      else if (e.key === 'ArrowRight' && list.length > 1) go(1);
+    };
+    box.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-go]');
+      if (nav) go(+nav.dataset.go);
+      else if (e.target.closest('[data-close]') || !e.target.closest('img, figcaption')) close();
+    });
+    document.addEventListener('keydown', key);
+    show();
+    document.body.appendChild(box);
+    box.querySelector('[data-close]').focus();
   }
 
   // ---------- editor (admin) ----------

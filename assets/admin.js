@@ -10,7 +10,7 @@
          tools/apply-backup.cmd copies this folder over data/ in the repository.
      full/data/...      the same with everything, hidden poems and texts included
      full/supabase/<table>.json   raw rows of every table (comments, profiles, ...)
-     full/pn-lore/img/..., photo/...   maps and portraits of the Polar Night notes
+     full/pn-lore/img/..., photo/..., art/...   maps, portraits and illustrations of the Polar Night notes
 
    A poem saved on the site is HTML; in a txt file it gets "format: html" unless it is
    plain text (only line breaks). Poems with a restricted tag that exist only in a txt
@@ -263,6 +263,7 @@
           for (const m of String(body || '').matchAll(/data-img="([^"]+)"/g)) paths.add(m[1]);
         }
         if (r.photo) paths.add(r.photo);
+        for (const a of Array.isArray(r.gallery) ? r.gallery : []) if (a?.path) paths.add(a.path);
       }
       if (paths.size) log(t('admin.stepLoreFiles', { n: paths.size }));
       for (const p of paths) {
