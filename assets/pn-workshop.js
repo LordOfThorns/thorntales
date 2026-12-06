@@ -114,7 +114,8 @@
     const lineBy = () => new Map(lines.map((l) => [l.id, l]));
     const personName = (p) => (p.note && noteBy.get(p.note) ? shortName(noteBy.get(p.note).title) : p.name || '?');
 
-    let sel = null; // { kind: 'c' | 'l', k }
+    let sel = null; // { kind: 'c' | 'l', k } or { kind: 'g' } for several cards (their keys in picked)
+    let picked = new Set();
     let arrowFrom = null;
     let filter = '';
     let scale = 1;
@@ -170,6 +171,7 @@
     const stateEl = root.querySelector('.ws-bar__state');
     const filterSel = root.querySelector('[data-act="filter"]');
     const byK = (k) => D.cards.find((c) => c.k === k);
+    const isPicked = (k) => (sel?.kind === 'c' && sel.k === k) || (sel?.kind === 'g' && picked.has(k));
 
     // ----- saving -----
     const setState = (s, cls) => { if (stateEl) { stateEl.textContent = s; stateEl.className = `ws-bar__state text-note${cls ? ` ${cls}` : ''}`; } };
@@ -220,7 +222,7 @@
     const cardHtml = (c) => {
       const line = lineBy().get(c.line);
       const color = line ? line.color : NO_COLOR;
-      const cls = `ws-card${sel?.kind === 'c' && sel.k === c.k ? ' is-sel' : ''}${arrowFrom && arrowFrom !== c.k ? ' is-target' : ''}${matches(c) ? '' : ' is-dim'}`;
+      const cls = `ws-card${isPicked(c.k) ? ' is-sel' : ''}${arrowFrom && arrowFrom !== c.k ? ' is-target' : ''}${matches(c) ? '' : ' is-dim'}`;
       return `
         <div class="${cls}" data-k="${esc(c.k)}" style="left:${c.x - vb.x}px;top:${c.y - vb.y}px;width:${c.w}px;--c:${color}">
           ${line || c.date ? `<div class="ws-card__head">${line ? `<span class="ws-card__line">${esc(line.name)}</span>` : '<span></span>'}${c.date ? `<span class="ws-card__date">${esc(c.date)}</span>` : ''}</div>` : ''}
@@ -273,6 +275,7 @@
       stage.style.width = `${vb.w}px`;
       stage.style.height = `${vb.h}px`;
       stage.style.transform = `scale(${scale})`;
+      stage.style.setProperty('--ws-hit', `${Math.round(14 / Math.min(1, scale))}px`); // arrows stay easy to click when zoomed out
       sizer.style.width = `${vb.w * scale}px`;
       sizer.style.height = `${vb.h * scale}px`;
       svg.setAttribute('width', vb.w);
@@ -337,6 +340,23 @@
     const drawPanel = () => {
       if (!sel) { panel.hidden = true; panel.innerHTML = ''; return; }
       panel.hidden = false;
+      if (sel.kind === 'g') {
+        const cs = [...picked].map(byK).filter(Boolean);
+        const same = cs.every((c) => c.line === cs[0].line) ? cs[0].line : null;
+        panel.innerHTML = `
+          <h2 class="tree-panel__name">${esc(t('ws.picked', { n: cs.length }))}</h2>
+          <p class="tree-panel__hint">${esc(t('ws.pickedHint'))}</p>
+          <label class="field"><span class="field__label">${esc(t('ws.line'))}</span>
+            <select class="input" data-gf="line">
+              ${same === null ? `<option value="" selected disabled>${esc(t('ws.lineMixed'))}</option>` : ''}
+              <option value=""${same === '' ? ' selected' : ''}>${esc(t('ws.noLine'))}</option>
+              ${lines.map((l) => `<option value="${esc(l.id)}"${l.id === same ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+          <div class="ws-panel__acts">
+            <button class="btn btn--ghost" type="button" data-act="unpick">${esc(t('ws.unpick'))}</button>
+            <button class="btn btn--ghost" type="button" data-act="delCards">${esc(t('ws.deleteCards'))}</button>
+          </div>`;
+        return;
+      }
       if (sel.kind === 'c') {
         const c = byK(sel.k);
         const line = lineBy().get(c.line);
@@ -390,9 +410,23 @@
           </div>`;
       }
     };
-    const select = (s) => { sel = s; arrowFrom = null; render(); drawPanel(); };
+    const select = (s) => { sel = s; if (!s || s.kind !== 'g') picked = new Set(); arrowFrom = null; render(); drawPanel(); };
+    // several cards: one key turns into a plain selection, none clears it
+    const pickSet = (keys) => {
+      const ks = [...keys].filter((k) => byK(k));
+      if (ks.length > 1) { picked = new Set(ks); select({ kind: 'g' }); } else select(ks.length ? { kind: 'c', k: ks[0] } : null);
+    };
+    const pickedKeys = () => (sel?.kind === 'g' ? [...picked] : sel?.kind === 'c' ? [sel.k] : []);
 
     panel.addEventListener('input', (e) => {
+      if (e.target.dataset.gf === 'line' && sel?.kind === 'g') {
+        for (const k of picked) { const c = byK(k); if (c) c.line = e.target.value; }
+        touch();
+        render();
+        drawFilter();
+        drawPanel();
+        return;
+      }
       const f = e.target.dataset.f;
       if (!f || !sel) return;
       if (sel.kind === 'c') {
@@ -436,6 +470,17 @@
       const b = e.target.closest('[data-act]');
       if (!b) return;
       const act = b.dataset.act;
+      if (act === 'unpick') { select(null); return; }
+      if (act === 'delCards') {
+        const ks = new Set(picked);
+        if (!confirm(t('ws.deleteCardsAsk', { n: ks.size }))) return;
+        D.cards = D.cards.filter((c) => !ks.has(c.k));
+        D.links = D.links.filter((l) => !ks.has(l.a) && !ks.has(l.b));
+        touch();
+        drawFilter();
+        select(null);
+        return;
+      }
       if (act === 'arrow') { arrowFrom = sel.k; render(); drawPanel(); return; }
       if (act === 'dup') {
         const c = byK(sel.k);
@@ -575,14 +620,17 @@
       });
     }
 
-    // ----- cards: click, drag; arrows -----
+    // ----- cards: click, drag (the picked ones move together); arrows -----
+    // Shift / Ctrl + click adds a card to the selection or takes it away.
     let drag = null;
+    const cardEl = (k) => cardsBox.querySelector(`[data-k="${CSS.escape(k)}"]`);
     canvas.addEventListener('pointerdown', (e) => {
       const el = e.target.closest('.ws-card');
       if (!edit || !el || e.button > 0) return;
       const c = byK(el.dataset.k);
-      const p = toBoard(e);
-      drag = { c, el, dx: p.x - c.x, dy: p.y - c.y, sx: e.clientX, sy: e.clientY, moved: false, id: e.pointerId };
+      const keys = isPicked(c.k) && sel.kind === 'g' ? [...picked] : [c.k];
+      const items = keys.map(byK).filter(Boolean).map((x) => ({ c: x, el: cardEl(x.k), ox: x.x, oy: x.y }));
+      drag = { c, items, p0: toBoard(e), sx: e.clientX, sy: e.clientY, moved: false, id: e.pointerId };
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* no such pointer */ }
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -590,10 +638,13 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
       const p = toBoard(e);
-      drag.c.x = p.x - drag.dx;
-      drag.c.y = p.y - drag.dy;
-      drag.el.style.left = `${drag.c.x - vb.x}px`;
-      drag.el.style.top = `${drag.c.y - vb.y}px`;
+      const dx = p.x - drag.p0.x;
+      const dy = p.y - drag.p0.y;
+      for (const it of drag.items) {
+        it.c.x = it.ox + dx;
+        it.c.y = it.oy + dy;
+        if (it.el) { it.el.style.left = `${it.c.x - vb.x}px`; it.el.style.top = `${it.c.y - vb.y}px`; }
+      }
       drawLinks();
     });
     const endDrag = (e) => {
@@ -601,8 +652,10 @@
       const d = drag;
       drag = null;
       if (d.moved) {
-        d.c.x = snap(d.c.x);
-        d.c.y = snap(d.c.y);
+        // snap by the grabbed card so the group keeps its shape
+        const sx = snap(d.c.x) - d.c.x;
+        const sy = snap(d.c.y) - d.c.y;
+        for (const it of d.items) { it.c.x = Math.round(it.c.x + sx); it.c.y = Math.round(it.c.y + sy); }
         touch();
         grow();
         return;
@@ -617,6 +670,12 @@
         sel = { kind: 'c', k: from };
         render();
         drawPanel();
+        return;
+      }
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        const ks = new Set(pickedKeys());
+        if (ks.has(d.c.k)) ks.delete(d.c.k); else ks.add(d.c.k);
+        pickSet(ks);
         return;
       }
       select({ kind: 'c', k: d.c.k });
@@ -634,7 +693,9 @@
       if (!(e.button === 1 || (e.button === 0 && !onCard))) return;
       if (e.target.closest('input, textarea, select, button, a')) return;
       e.preventDefault(); // no text selection, no autoscroll of the middle button
-      pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, l: canvas.scrollLeft, t: canvas.scrollTop, moved: false };
+      // Shift + drag on an empty place draws a frame that picks the cards it touches
+      const band = edit && e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey);
+      pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, l: canvas.scrollLeft, t: canvas.scrollTop, moved: false, band, p0: band ? toBoard(e) : null, el: null };
       panned = false;
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -644,17 +705,32 @@
       if (!pan.moved) {
         if (Math.hypot(dx, dy) < 4) return;
         pan.moved = true;
-        canvas.classList.add('is-panning');
+        if (pan.band) { pan.el = document.createElement('div'); pan.el.className = 'ws-band'; stage.appendChild(pan.el); } else canvas.classList.add('is-panning');
         try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* no such pointer */ }
+      }
+      if (pan.band) {
+        const p = toBoard(e);
+        pan.r = { x: Math.min(p.x, pan.p0.x), y: Math.min(p.y, pan.p0.y), w: Math.abs(p.x - pan.p0.x), h: Math.abs(p.y - pan.p0.y) };
+        Object.assign(pan.el.style, { left: `${pan.r.x - vb.x}px`, top: `${pan.r.y - vb.y}px`, width: `${pan.r.w}px`, height: `${pan.r.h}px` });
+        return;
       }
       canvas.scrollLeft = pan.l - dx;
       canvas.scrollTop = pan.t - dy;
     });
     const endPan = (e) => {
       if (!pan || e.pointerId !== pan.id) return;
-      panned = pan.moved;
+      const p = pan;
+      panned = p.moved;
       pan = null;
       canvas.classList.remove('is-panning');
+      if (p.el) p.el.remove();
+      if (p.band && p.r) {
+        const hit = D.cards.filter((c) => {
+          const b = boxOf(c.k);
+          return b.x < p.r.x + p.r.w && b.x + b.w > p.r.x && b.y < p.r.y + p.r.h && b.y + b.h > p.r.y;
+        }).map((c) => c.k);
+        pickSet(new Set([...pickedKeys(), ...hit]));
+      }
       if (panned) setTimeout(() => { panned = false; }, 0);
     };
     canvas.addEventListener('pointerup', endPan);
@@ -720,7 +796,7 @@
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
       if (edit && !typing && e.key === 'Delete' && sel) {
         e.preventDefault();
-        panel.querySelector(sel.kind === 'c' ? '[data-act="delCard"]' : '[data-act="delLink"]')?.click();
+        panel.querySelector(`[data-act="${{ c: 'delCard', g: 'delCards', l: 'delLink' }[sel.kind]}"]`)?.click();
       }
     });
 
