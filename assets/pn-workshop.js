@@ -18,6 +18,9 @@
   const GRID = 10;
   const PAD = 600; // empty room around the cards while editing
   const SAVE_MS = 1200;
+  const MIN_SCALE = 0.15;
+  const MAX_SCALE = 2;
+  const SIZE_KEY = 'pn-ws-size'; // the size the board area was stretched to (this browser only)
 
   let PN = null;
   let t = (k) => k;
@@ -136,13 +139,13 @@
       </div>
       <div class="ws-lines panel" hidden></div>
       <p class="text-note tree-hint">${esc(t(edit ? 'ws.hintEdit' : 'ws.hintView'))}</p>
-      <div class="tree-wrap">
+      <div class="tree-wrap ws-wrap">
         <div class="tree-zoom" role="group">
           <button class="btn btn--ghost" type="button" data-zoom="out" aria-label="−">−</button>
           <button class="btn btn--ghost" type="button" data-zoom="fit">${esc(t('tree.fit'))}</button>
           <button class="btn btn--ghost" type="button" data-zoom="in" aria-label="+">+</button>
         </div>
-        <div class="ws-canvas${edit ? ' is-edit' : ''}"><div class="ws-sizer"><div class="ws-stage">
+        <div class="ws-frame"><div class="ws-canvas${edit ? ' is-edit' : ''}"><div class="ws-sizer"><div class="ws-stage">
           <svg class="ws-links" xmlns="http://www.w3.org/2000/svg">
             <defs><marker id="wsArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" class="ws-arrowhead"></path></marker></defs>
@@ -150,6 +153,7 @@
           </svg>
           <div class="ws-cards"></div>
         </div></div></div>
+        <div class="ws-grip" title="${esc(t('ws.resize'))}" aria-hidden="true"></div></div>
         <aside class="tree-panel ws-panel" hidden></aside>
       </div>
       ${edit ? `<p class="poem-edit__actions"><span class="poem-edit__spacer"></span><button class="btn btn--ghost" type="button" data-act="deleteBoard">${esc(t('ws.deleteBoard'))}</button></p>` : ''}
@@ -295,19 +299,27 @@
     };
     const fit = () => {
       const b = bounds(30);
-      scale = Math.max(0.25, Math.min(1, (canvas.clientWidth - 2) / b.w, (canvas.clientHeight - 2) / b.h));
+      scale = Math.max(MIN_SCALE, Math.min(1, (canvas.clientWidth - 2) / b.w, (canvas.clientHeight - 2) / b.h));
       applySize();
       canvas.scrollLeft = (b.x - vb.x) * scale;
       canvas.scrollTop = (b.y - vb.y) * scale;
     };
-    const zoom = (f) => {
-      const cx = (canvas.scrollLeft + canvas.clientWidth / 2) / scale;
-      const cy = (canvas.scrollTop + canvas.clientHeight / 2) / scale;
-      scale = Math.max(0.25, Math.min(2, scale * f));
+    // zoom keeping the board point at (ox, oy) of the canvas in place (default: the centre)
+    const zoom = (f, ox = canvas.clientWidth / 2, oy = canvas.clientHeight / 2) => {
+      const cx = (canvas.scrollLeft + ox) / scale;
+      const cy = (canvas.scrollTop + oy) / scale;
+      scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale * f));
       applySize();
-      canvas.scrollLeft = cx * scale - canvas.clientWidth / 2;
-      canvas.scrollTop = cy * scale - canvas.clientHeight / 2;
+      canvas.scrollLeft = cx * scale - ox;
+      canvas.scrollTop = cy * scale - oy;
     };
+    // the mouse wheel zooms around the pointer
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const step = e.deltaMode === 1 ? 0.06 : e.deltaMode === 2 ? 1 : 0.0018;
+      const r = canvas.getBoundingClientRect();
+      zoom(Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * step), e.clientX - r.left - canvas.clientLeft, e.clientY - r.top - canvas.clientTop);
+    }, { passive: false });
     root.querySelector('.tree-zoom').addEventListener('click', (e) => {
       const b = e.target.closest('[data-zoom]');
       if (!b) return;
@@ -611,7 +623,92 @@
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
+
+    // ----- click and drag an empty place (or anything, for readers) to move the board -----
+    // Touch keeps the native scrolling; the middle button pans from anywhere.
+    let pan = null;
+    let panned = false; // swallow the click that ends a pan
+    canvas.addEventListener('pointerdown', (e) => {
+      if (drag || e.pointerType === 'touch') return;
+      const onCard = edit && e.target.closest('.ws-card');
+      if (!(e.button === 1 || (e.button === 0 && !onCard))) return;
+      if (e.target.closest('input, textarea, select, button, a')) return;
+      e.preventDefault(); // no text selection, no autoscroll of the middle button
+      pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, l: canvas.scrollLeft, t: canvas.scrollTop, moved: false };
+      panned = false;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!pan || e.pointerId !== pan.id) return;
+      const dx = e.clientX - pan.sx;
+      const dy = e.clientY - pan.sy;
+      if (!pan.moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        pan.moved = true;
+        canvas.classList.add('is-panning');
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* no such pointer */ }
+      }
+      canvas.scrollLeft = pan.l - dx;
+      canvas.scrollTop = pan.t - dy;
+    });
+    const endPan = (e) => {
+      if (!pan || e.pointerId !== pan.id) return;
+      panned = pan.moved;
+      pan = null;
+      canvas.classList.remove('is-panning');
+      if (panned) setTimeout(() => { panned = false; }, 0);
+    };
+    canvas.addEventListener('pointerup', endPan);
+    canvas.addEventListener('pointercancel', endPan);
+
+    // ----- the corner grip stretches the board area (height down, width both ways, centred) -----
+    const wrap = root.querySelector('.ws-wrap');
+    const grip = root.querySelector('.ws-grip');
+    const outerW = () => wrap.parentElement.clientWidth;
+    const maxW = () => Math.max(outerW(), document.documentElement.clientWidth - 24);
+    let size = null; // { w, h } or null for the usual size
+    try { size = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null'); } catch (err) { size = null; }
+    const applyFrame = () => {
+      if (!size) {
+        wrap.style.width = '';
+        wrap.style.marginLeft = '';
+        canvas.style.height = '';
+        return;
+      }
+      const w = Math.round(Math.max(outerW(), Math.min(maxW(), size.w || 0)));
+      const wide = w > outerW();
+      wrap.style.width = wide ? `${w}px` : '';
+      wrap.style.marginLeft = wide ? `${Math.round((outerW() - w) / 2)}px` : '';
+      canvas.style.height = size.h ? `${Math.round(Math.max(240, Math.min(4000, size.h)))}px` : '';
+    };
+    const saveSize = () => { try { if (size) localStorage.setItem(SIZE_KEY, JSON.stringify(size)); else localStorage.removeItem(SIZE_KEY); } catch (err) { /* private mode */ } };
+    let rs = null;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      e.preventDefault();
+      rs = { id: e.pointerId, sx: e.clientX, sy: e.clientY, w: wrap.offsetWidth, h: canvas.offsetHeight };
+      grip.setPointerCapture(e.pointerId);
+      document.body.classList.add('is-resizing');
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!rs || e.pointerId !== rs.id) return;
+      // the area is centred, so the width changes twice as fast to keep the corner under the pointer
+      size = { w: rs.w + 2 * (e.clientX - rs.sx), h: rs.h + (e.clientY - rs.sy) };
+      applyFrame();
+    });
+    const endResize = (e) => {
+      if (!rs || e.pointerId !== rs.id) return;
+      rs = null;
+      document.body.classList.remove('is-resizing');
+      saveSize();
+    };
+    grip.addEventListener('pointerup', endResize);
+    grip.addEventListener('pointercancel', endResize);
+    grip.addEventListener('dblclick', () => { size = null; saveSize(); applyFrame(); });
+    window.addEventListener('resize', applyFrame);
+    applyFrame();
+
     canvas.addEventListener('click', (e) => {
+      if (panned) { panned = false; return; }
       const card = e.target.closest('.ws-card');
       if (card) { if (!edit) select({ kind: 'c', k: card.dataset.k }); return; }
       const l = e.target.closest('.ws-link');
