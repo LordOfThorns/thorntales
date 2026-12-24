@@ -218,9 +218,10 @@
               ${F('h = h<sub>карты</sub> + d · A, &nbsp; A = 4 · (0,55 · уклон + 0,0006)')}</li>
             <li><b>Реки:</b> реки карты рисуются чёткими линиями и прорезают вдоль себя долину глубиной 0,9·A. Чем ближе, тем больше видно мелких ручьёв: это тот же сток воды (шаг 9), только с порогом в 3–25 раз ниже. Их пути сглаживаются, чтобы не шли углами по сетке.</li>
             <li><b>Вода:</b> берег проходит там, где подробная высота опускается ниже моря, поэтому появляются бухточки, мысы и островки. Видны и озёра, слишком маленькие для карты. На ровной влажной земле появляются озёра в несколько километров, и в холоде их гораздо больше: так выглядят старые ледниковые равнины, как в Финляндии или Канаде.</li>
+            <li><b>Мелкие формы:</b> совсем близко склоны изрезаны сухими оврагами: это тот же сток ещё выше, до мест, где начинаются ручьи. В песчаных морях жарких пустынь встают дюны (пологие с наветренной стороны, крутые с подветренной), на болотах и мокром плоском дне долин видны кочки и бочажки. На низких тёплых берегах лежат песчаные пляжи, на крутых выходит голая скала, а в холодных горах по долинам сползают языки ледников.</li>
             <li><b>Зоны:</b> граница между зонами выбирается по доле каждой зоны среди четырёх ближайших клеток плюс шум, поэтому края рваные, без ступенек. Горные пояса (скалы, луга, снег) считаются заново по подробной высоте: вершины белеют, долины зеленеют.</li>
           </ul>
-          <p>Рисуется квадратами по 256 точек на постоянной сетке, отдельной для каждого уровня приближения (2, 4, 8 и 16 точек на клетку). Сначала то, что видно, потом полоса вокруг окна. Готовые квадраты запоминаются, поэтому уже показанное место появляется сразу. Шкала в углу считает длину вдоль меридиана для мира размером с Землю (40 000 км по экватору).</p>`],
+          <p>Рисуется квадратами по 256 точек на постоянной сетке, отдельной для каждого уровня приближения (2, 4, 8 и 16 точек на клетку). Сначала то, что видно, потом полоса вокруг окна. Считают их несколько фоновых потоков браузера, чтобы страница не замирала. Готовые квадраты запоминаются, поэтому уже показанное место появляется сразу. Шкала в углу считает длину вдоль меридиана для мира размером с Землю (40 000 км по экватору).</p>`],
       ],
     },
 
@@ -304,9 +305,10 @@
               ${F('h = h<sub>map</sub> + d · A, &nbsp; A = 4 · (0.55 · slope + 0.0006)')}</li>
             <li><b>Rivers:</b> the map's rivers are drawn as sharp lines and cut a valley 0.9·A deep along their course. The closer you get, the more small streams appear: the same drainage (step 9) with a threshold 3–25 times lower. Their courses are smoothed so they do not follow the grid at right angles.</li>
             <li><b>Water:</b> the coast runs where the fine height drops below the sea, so coves, capes and islets appear. Lakes too small for the map show up. Wet flat land gets lakes a few km across, many more in the cold: this is what old glacier beds look like, as in Finland or Canada.</li>
+            <li><b>Small forms:</b> closest in, slopes are cut by dry gullies: the same drainage further up still, ending where the streams begin. Sand seas in hot deserts get dunes (gentle on the windward side, steep on the lee side); wetlands and wet flat valley floors get marshes with tussocks and pools. Low warm coasts get sandy beaches, steep coasts bare rock, and in cold mountains glacier tongues flow down the valleys.</li>
             <li><b>Zones:</b> the border between zones is chosen by the share of each zone among the four nearest cells plus noise, so edges are ragged, not stepped. Mountain belts (rock, meadows, snow) are worked out again from the fine heights: peaks turn white, valleys green.</li>
           </ul>
-          <p>It is drawn in squares of 256 pixels on a fixed grid, one per zoom level (2, 4, 8 and 16 pixels per cell). The visible ones come first, then a ring around the window. Finished squares are kept, so a place you have already seen comes back at once. The scale bar in the corner measures along a meridian for an Earth-sized world (40,000 km round the equator).</p>`],
+          <p>It is drawn in squares of 256 pixels on a fixed grid, one per zoom level (2, 4, 8 and 16 pixels per cell). The visible ones come first, then a ring around the window. Several background threads of the browser compute them, so the page does not freeze. Finished squares are kept, so a place you have already seen comes back at once. The scale bar in the corner measures along a meridian for an Earth-sized world (40,000 km round the equator).</p>`],
       ],
     },
 
@@ -390,9 +392,10 @@
               ${F('h = h<sub>Karte</sub> + d · A, &nbsp; A = 4 · (0,55 · Gefälle + 0,0006)')}</li>
             <li><b>Flüsse:</b> Die Flüsse der Karte werden als scharfe Linien gezeichnet und schneiden entlang ihres Laufs ein Tal von 0,9·A Tiefe. Je näher man kommt, desto mehr kleine Bäche erscheinen: derselbe Abfluss (Schritt 9) mit einer 3- bis 25-mal niedrigeren Schwelle. Ihre Läufe werden geglättet, damit sie nicht rechtwinklig dem Raster folgen.</li>
             <li><b>Wasser:</b> Die Küste verläuft dort, wo die feine Höhe unter das Meer sinkt, so entstehen Buchten, Kaps und Inselchen. Seen, die für die Karte zu klein sind, werden sichtbar. Flaches feuchtes Land bekommt Seen von einigen Kilometern, in der Kälte viel mehr: So sehen alte Gletscherbetten aus, wie in Finnland oder Kanada.</li>
+            <li><b>Kleine Formen:</b> Ganz nah werden Hänge von trockenen Rinnen durchzogen: derselbe Abfluss noch weiter oberhalb, bis dort, wo die Bäche beginnen. In Sandmeeren heißer Wüsten erheben sich Dünen (sanft auf der Luvseite, steil auf der Leeseite), in Feuchtgebieten und auf nassen flachen Talböden erscheinen Sümpfe mit Bulten und Tümpeln. Flache warme Küsten bekommen Sandstrände, steile Küsten nackten Fels, und in kalten Gebirgen fließen Gletscherzungen die Täler hinab.</li>
             <li><b>Zonen:</b> Die Grenze zwischen Zonen wird nach dem Anteil jeder Zone unter den vier nächsten Zellen plus Rauschen gewählt, darum sind die Ränder zerrissen, ohne Stufen. Gebirgsgürtel (Fels, Matten, Schnee) werden aus den feinen Höhen neu berechnet: Gipfel werden weiß, Täler grün.</li>
           </ul>
-          <p>Gezeichnet wird in Quadraten von 256 Punkten auf einem festen Raster, eines je Zoomstufe (2, 4, 8 und 16 Punkte pro Zelle). Zuerst das Sichtbare, dann ein Ring um das Fenster. Fertige Quadrate werden behalten, darum erscheint ein schon gesehener Ort sofort. Der Maßstab in der Ecke misst entlang eines Meridians für eine erdgroße Welt (40 000 km am Äquator).</p>`],
+          <p>Gezeichnet wird in Quadraten von 256 Punkten auf einem festen Raster, eines je Zoomstufe (2, 4, 8 und 16 Punkte pro Zelle). Zuerst das Sichtbare, dann ein Ring um das Fenster. Mehrere Hintergrund-Threads des Browsers berechnen sie, damit die Seite nicht stockt. Fertige Quadrate werden behalten, darum erscheint ein schon gesehener Ort sofort. Der Maßstab in der Ecke misst entlang eines Meridians für eine erdgroße Welt (40 000 km am Äquator).</p>`],
       ],
     },
   };

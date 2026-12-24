@@ -3356,15 +3356,19 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
     seasonDelta, latSteps: LAT_STEPS, // for the point summary (map-point.js)
     _oceanSample: oceanSample, // for drawCurrents (outside this closure) and map-point.js
-    // the small streams below the river threshold (thrK = share of it), for map-detail.js
-    riverPaths(thrK) {
+    // the small streams below the river threshold (thrK = share of it), for map-detail.js;
+    // they end where the flow passes stopK x the threshold (1 = where the map rivers begin)
+    riverPaths(thrK, stopK = 1) {
       if (!LAST_DRAW) return [];
       const [, h, acc, , , , n, seaLevel, thr, , , , seed, down] = LAST_DRAW;
       const T = window.TerrainMap;
-      return rasterizeRivers(h, acc, down, n, seaLevel, Math.max(2, thr * thrK), T.lastLake, T.lastOpenSea, seed, { fThreshold: thr, minLenK: 0.3 });
+      return rasterizeRivers(h, acc, down, n, seaLevel, Math.max(2, thr * thrK), T.lastLake, T.lastOpenSea, seed, { fThreshold: thr * stopK, minLenK: 0.3 });
     },
     // for the detailed view of a zoomed-in window (map-detail.js)
     _lib: { wfbm, biomeId, BIOME, zoneColors, ATLAS, reliefWash, SH_L, smoothstep01, SEA_FAR_DEPTH },
+    // the width / height of the world for the noise, set by render(); a worker of
+    // map-detail.js has no map of its own and sets it from the world it gets
+    _setAspect: (a) => { ASPECT = a; },
     // the colour a zone has on the map now (groups unless "more zones")
     zoneColor: (id) => zoneColors()[id],
     groups: ZONE_GROUPS,
