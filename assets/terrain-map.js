@@ -2159,6 +2159,7 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
 
   // Rivers: traced as smooth meandering lines (see rasterizeRivers), 0..1 coverage
   const river = rasterizeRivers(h, acc, down, n, seaLevel, riverThreshold, lake, openSea, seed);
+  window.TerrainMap.lastRiver = river; // for the point summary (map-point.js)
 
   // Fewer zones: wetlands are not a group of their own; they take the colour of the zone
   // around them (grown in from the neighbours). The hover still names them.
@@ -2825,6 +2826,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	window.TerrainMap.lastTemp = temp;
 	window.TerrainMap.lastRain = rain; window.TerrainMap.lastWind = windGrid; // for checks in the console
 	window.TerrainMap.lastPlanet = { ...PLANET };
+	window.TerrainMap.lastDesertStrength = desertStrength;
 
     MORE_ZONES = !!opts.moreZones;
     // kept for redraw(): switching "more zones" repaints without building a new world
@@ -2841,6 +2843,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     // the planet module (planet-system.js) uses these for its explanations
     annualInsolation, latTempFor: (p) => buildLatTemp({ ...EARTH, ...p }),
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
+    seasonDelta, latSteps: LAT_STEPS, // for the point summary (map-point.js)
     // the colour a zone has on the map now (groups unless "more zones")
     zoneColor: (id) => zoneColors()[id],
     groups: ZONE_GROUPS,

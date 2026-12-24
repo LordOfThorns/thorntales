@@ -87,6 +87,7 @@
         compose();
         draw();
         if (window.MapLegend) MapLegend.render(opts.mode);
+        if (window.MapPoint) MapPoint.reset(); // a new world: the old point summary is gone
         if (window.MapSketch) MapSketch.mapDrawn(work);
       } catch (e) {
         console.error('map failed', e);
@@ -203,6 +204,7 @@
     ctx.drawImage(base, -ox, -oy);
     if (n - ox < viewW) ctx.drawImage(base, n - ox, -oy); // the part past the seam
     TerrainMap.view = { ox, oy, scale };
+    dispatchEvent(new Event('terrain-view')); // map-point.js moves its marker
   }
 
   // ---------- The globe ----------
@@ -321,6 +323,7 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(gCanvas, left, top, D, D);
     TerrainMap.view = null;
+    dispatchEvent(new Event('terrain-view')); // no flat view: the marker hides
     TerrainMap.pick = pickGlobe;
   }
 
