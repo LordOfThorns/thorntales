@@ -50,15 +50,11 @@
       </div>`;
   }
 
-  // Lowland colour with n ink layers on top, as the map draws elevation
+  // Lowland colour darkening with height, as the map's smooth elevation wash
   function reliefSteps(atlas, base) {
     const steps = [];
-    let c = base;
-    steps.push(c);
-    for (let k = 0; k < atlas.layers.length; k++) {
-      c = mix(c, atlas.ink, atlas.inkAlpha);
-      steps.push(c);
-    }
+    const max = atlas.reliefMax ?? 0.5;
+    for (let k = 0; k < 16; k++) steps.push(mix(base, atlas.ink, max * Math.pow(k / 15, 0.85)));
     return steps;
   }
 
@@ -90,9 +86,15 @@
     let about = '';
     if (mode === 'biomes') {
       const ids = ZONE_ORDER.filter((id) => TM.biomeColors[id]);
-      zones = ids
-        .map((id) => item(`background:${rgb(TM.biomeColors[id])}`, t('biome.' + id)))
-        .join('');
+      const shown = (id) => (TM.zoneColor && TM.zoneColor(id)) || TM.biomeColors[id];
+      const more = !TM.moreZones || TM.moreZones();
+      // fewer zones: one line per group (in the order of its first zone)
+      const groups = more ? null : ids
+        .map((id) => TM.groups.find((g) => g.ids.includes(id)))
+        .filter((g, k, all) => g && all.indexOf(g) === k);
+      zones = more
+        ? ids.map((id) => item(`background:${rgb(shown(id))}`, t('biome.' + id))).join('')
+        : groups.map((g) => item(`background:${rgb(g.c)}`, t('zgroup.' + g.key))).join('');
       // A short note on every zone for readers who don't know much geography;
       // stays open across new maps if the reader opened it
       const wasOpen = host.querySelector('.legend__more')?.open;
@@ -102,7 +104,7 @@
           <p class="legend__hint">${escapeHtml(t('legend.moreHint'))}</p>
           <dl class="zone-info">${ids.map((id) => `
             <div class="zone-info__item">
-              <dt><span class="legend__swatch" style="display:inline-block;width:22px;height:14px;background:${rgb(TM.biomeColors[id])}"></span>${escapeHtml(t('biome.' + id))}</dt>
+              <dt><span class="legend__swatch" style="display:inline-block;width:22px;height:14px;background:${rgb(shown(id))}"></span>${escapeHtml(t('biome.' + id))}</dt>
               <dd>${escapeHtml(t('zone.' + id))}</dd>
             </div>`).join('')}
           </dl>

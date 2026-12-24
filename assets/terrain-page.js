@@ -59,6 +59,7 @@
       windDir: 'W',
       planet: window.PlanetSystem ? PlanetSystem.planet() : null, // prototype (planet-system.js)
       sketch: window.MapSketch ? MapSketch.get() : null, // creative mode (map-sketch.js)
+      moreZones: $('moreZones').checked, // every zone its own colour (default: groups)
     };
   }
 
@@ -482,6 +483,17 @@
     fold.setAttribute('aria-expanded', String(open));
     fold.addEventListener('click', () => setFold(foldBody.hidden));
   }
+
+  // "More zones": every zone gets its own colour; by default close zones share one.
+  // Only repaints the last map (no new world); remembered in the browser.
+  const moreZones = $('moreZones');
+  moreZones.checked = localStorage.getItem('map-more-zones') === '1';
+  moreZones.addEventListener('change', () => {
+    localStorage.setItem('map-more-zones', moreZones.checked ? '1' : '0');
+    if (busy || !TerrainMap.redraw(moreZones.checked)) return;
+    compose();
+    if (window.MapLegend) MapLegend.render();
+  });
 
   // No map is drawn on page load: drawing blocks the page for seconds, and the reader may want
   // to change the settings or sketch first. The window stays empty until "Generate".

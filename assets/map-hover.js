@@ -56,7 +56,7 @@
     if (TM.lastLake && TM.lastLake[i]) return { color: TM.atlas.lake, label: t('legend.lake'), level: '' };
     const id = ids[i];
     if (id === 0) return { color: TM.atlas.depthBands[1].c, label: t('legend.sea'), level: levelText(TM, i, true) };
-    const color = TM.biomeColors[id];
+    const color = (TM.zoneColor && TM.zoneColor(id)) || TM.biomeColors[id]; // as drawn; the label is exact
     return color ? { color, label: t('biome.' + id), level: levelText(TM, i, false) } : null;
   }
 

@@ -708,6 +708,7 @@ footer.wrap.bottom{
   padding-top: 12px;
   border-top: 1px solid rgba(255,255,255,.07);
 }
+.map-panel__ticks{ display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .map-hover-toggle{ display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); cursor: pointer; }
 .map-hover-toggle input{ width: 16px; height: 16px; margin: 0; accent-color: #d6b25c; }
 .map-gen{ justify-self: auto; padding: 10px 26px; font-size: 16px; }

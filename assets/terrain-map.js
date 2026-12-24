@@ -888,7 +888,9 @@ function sampleHeightNearest(h, n, u, v) {
         if (ni < 0 || visited[ni]) continue;
         visited[ni] = 1;
 
-        if (out[ni] <= ch) out[ni] = ch + FILL_EPSILON;
+        // a little uneven rise on filled flats, so they drain in branching, uneven paths
+        // (an even step made the water cross them in straight lines)
+        if (out[ni] <= ch) out[ni] = ch + FILL_EPSILON * (1 + 6 * hash2i(ni % n, (ni / n) | 0, 6007));
         heapPush(out[ni], ni);
       }
     }
@@ -896,24 +898,44 @@ function sampleHeightNearest(h, n, u, v) {
     return { filled: out, order };
   }
 
-  function computeFlowDir(h, n) {
+  // Flow directions (D8): every cell drains to a lower neighbour.
+  // Without wander: the steepest drop, measured per distance (a diagonal step is sqrt 2 long;
+  // the raw drop alone favoured diagonals and drew 45-degree lines).
+  // With wander (rivers, a seed given): among the lower neighbours the choice is bent by a
+  // smooth field of preferred directions, so water swings in long curves instead of running
+  // along the grid like a circuit trace. Only lower neighbours are ever chosen, so the flow
+  // still always goes downhill and the flood order (fillDepressions) stays valid.
+  const FLOW_WANDER = 0.9;
+  const N8_DIST = N8.map(([dx, dy]) => Math.hypot(dx, dy));
+  const N8_ANG = N8.map(([dx, dy]) => Math.atan2(dy, dx));
+  function computeFlowDir(h, n, seed) {
     const nh = h.length / n; // map height (n is the width)
     const down = new Int32Array(n * nh);
     down.fill(-1);
+    const wander = seed !== undefined;
 
     for (let y = 1; y < nh - 1; y++) {
+      const v = y / (nh - 1);
       for (let x = 0; x < n; x++) {          // every column: east-west wraps
         const i = idx(x, y, n);
         const hi = h[i];
+        let theta = 0;
+        if (wander) {
+          const u = x / n;
+          theta = (wfbm(u, v, 14, seed + 5100, 2) - 0.5) * 4 * Math.PI + (hash2i(x, y, seed + 5101) - 0.5) * 1.2;
+        }
 
         let best = -1;
-        let bestH = hi;
+        let bestS = 0;
 
         for (let k = 0; k < 8; k++) {
           const j = nbr(x, y, N8[k][0], N8[k][1], n, nh);
           const hj = h[j];
-          if (hj < bestH) {
-            bestH = hj;
+          if (hj >= hi) continue;
+          let s = (hi - hj) / N8_DIST[k];
+          if (wander) s *= 1 + FLOW_WANDER * Math.cos(N8_ANG[k] - theta);
+          if (s > bestS) {
+            bestS = s;
             best = j;
           }
         }
@@ -1186,6 +1208,23 @@ function sampleHeightNearest(h, n, u, v) {
     return out;
   }
 
+  // Seamless noise that shifts the ice and snow line: a hard edge, but broken into floes
+  // and tongues instead of a smooth band. Cached per map size (the layer is redrawn live).
+  let ICE_EDGE = null;
+  function iceEdgeNoise(n, nh) {
+    if (ICE_EDGE && ICE_EDGE.length === n * nh) return ICE_EDGE;
+    ICE_EDGE = new Float32Array(n * nh);
+    for (let y = 0; y < nh; y++) {
+      const v = y / (nh - 1);
+      for (let x = 0; x < n; x++) {
+        const u = x / n;
+        ICE_EDGE[idx(x, y, n)] = (wfbm(u, v, 18, 7300, 2, 0.5) - 0.5) * 0.05
+          + (wfbm(u, v, 90, 7301, 1, 0.5) - 0.5) * 0.03;
+      }
+    }
+    return ICE_EDGE;
+  }
+
   function seasonLayer(lam) {
     const TM = window.TerrainMap;
     const temp = TM.lastTemp, ids = TM.lastBiomeIds;
@@ -1200,6 +1239,7 @@ function sampleHeightNearest(h, n, u, v) {
     const d = img.data;
     const ice = new Uint8Array(n * nh); // 1 sea ice / frozen lake, 2 seasonal snow
     const tiltK = Math.min(1, planet.tilt / 15); // little tilt, little dry season
+    const edge = iceEdgeNoise(n, nh); // ragged, crisp ice and snow edges
     const put = (i, c, a) => { const o = i * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = a * 255; };
     for (let y = 0; y < nh; y++) {
       const sl = 0.5 - y / (nh - 1);                       // signed latitude, + north
@@ -1212,14 +1252,14 @@ function sampleHeightNearest(h, n, u, v) {
         if (id === 0 || (lake && lake[i])) {
           // sea (and lakes): ice where it is cold enough
           const t = temp[i] + dRow * (id === 0 ? SEASON_SEA : 0.7);
-          const cover = 1 - smoothstep01(ICE_T - 0.025, ICE_T + 0.02, t);
-          if (cover > 0.02) { put(i, SEA_ICE, cover * 0.92); if (cover > 0.5) ice[i] = 1; }
+          const cover = t + edge[i] < ICE_T ? 1 : 0;
+          if (cover) { put(i, SEA_ICE, 0.94); ice[i] = 1; }
           continue;
         }
         if (id === BIOME.SNOW) continue; // ice all year already
         const t = temp[i] + dRow;
-        const cover = 1 - smoothstep01(SNOW_T - 0.035, SNOW_T + 0.02, t);
-        if (cover > 0.02) { put(i, ATLAS.snow, cover * 0.88); if (cover > 0.5) ice[i] = 2; continue; }
+        const cover = t + edge[i] < SNOW_T ? 1 : 0;
+        if (cover) { put(i, ATLAS.snow, 0.9); ice[i] = 2; continue; }
         if (!seasonal) continue;
         // dry seasons: savannas and seasonal forests dry out in winter (the rains follow the
         // sun), shrubs and steppes in summer (Mediterranean and continental droughts)
@@ -1482,6 +1522,18 @@ function sampleHeightNearest(h, n, u, v) {
     return dot;
   }
   
+  // Hillshade normalised so flat ground = 1, with vertical exaggeration z;
+  // light from the north-west and above
+  const SH_L = (() => { const l = Math.hypot(-0.6, -0.6, 0.7); return [-0.6 / l, -0.6 / l, 0.7 / l]; })();
+  function shadeAt(h, n, x, y, z) {
+    const nh = h.length / n;
+    const dzdx = (h[idx(wrapX(x + 1, n), y, n)] - h[idx(wrapX(x - 1, n), y, n)]) * 0.5 * z;
+    const dzdy = (h[idx(x, Math.min(nh - 1, y + 1), n)] - h[idx(x, Math.max(0, y - 1), n)]) * 0.5 * z;
+    const inv = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
+    const dot = (-dzdx * SH_L[0] - dzdy * SH_L[1] + SH_L[2]) * inv;
+    return Math.max(0, dot) / SH_L[2];
+  }
+
   function heightColor(height, seaLevel) {
   if (height <= seaLevel) return oceanColor(height, seaLevel);
 
@@ -1550,30 +1602,34 @@ function sampleHeightNearest(h, n, u, v) {
     return [55, 120, 95];                      // wet temperate
   }
   // -------------------- Atlas style rendering --------------------
-  // Hand-drawn atlas look: muted biome colours with soft borders, elevation as stacked
-  // translucent "ink" layers (like layers in an image editor), very gentle hillshade,
-  // saturated ocean with a light glow along the coast, periwinkle rivers.
+  // Atlas look: muted zone colours, a crisp dark coastline, elevation as a smooth wash
+  // (darker with height) under a hillshade that shows ridges, a calm muted sea.
 
   const ATLAS = {
     lowland: [158, 194, 132],      // height mode base (no biomes)
-    ink: [62, 66, 44],             // elevation layers
+    ink: [62, 66, 44],             // elevation wash
     inkAlpha: 0.12,
+    reliefMax: 0.5,                // how dark the wash gets at the highest point
+    // height steps for the hover tooltip ("height 3 of 7"); the map itself is smooth
     layers: [0.08, 0.18, 0.30, 0.44, 0.60, 0.78],
     snow: [238, 238, 244],
-    // Sea depth steps, like a nautical chart: depth = (sea - h) / sea, band up to `to`
+    // Sea depth steps, like a nautical chart: depth = (sea - h) / sea, band up to `to`.
+    // Muted grey-blue, so the sea does not outshine the land
     depthBands: [
-      { to: 0.03, c: [96, 178, 192] },   // shallows
-      { to: 0.08, c: [70, 150, 194] },   // shelf
-      { to: 0.15, c: [52, 120, 186] },
+      { to: 0.03, c: [94, 136, 148] },   // shallows
+      { to: 0.08, c: [80, 122, 140] },   // shelf
+      { to: 0.15, c: [66, 106, 130] },
       // deep steps close in colour: open sea stays calm instead of blotchy
-      { to: 0.25, c: [40, 92, 168] },
-      { to: 0.40, c: [36, 82, 158] },
-      { to: 1.01, c: [32, 72, 148] },    // deep sea
+      { to: 0.25, c: [56, 94, 120] },
+      { to: 0.40, c: [50, 86, 113] },
+      { to: 1.01, c: [46, 80, 107] },    // deep sea
     ],
+    coast: [34, 40, 44],           // the coastline
     shore: [226, 232, 190],        // pale edge on the land side
-    river: [56, 118, 188],         // same blue family as the sea
-    lake: [74, 152, 196],          // like the shelf band
+    river: [70, 128, 182],         // bluer and brighter than the sea: reads on forests
+    lake: [78, 128, 156],          // like the shelf, a bit deeper
   };
+  const reliefWash = (alt) => ATLAS.reliefMax * Math.pow(alt, 0.85);
 
   // Seabed depth as a share of sea level. Measured near coasts: 1-3 px out the median
   // depth is ~0.03, 8-12 px out it ranges ~0.08..0.28, so the shelf width varies a lot.
@@ -1589,12 +1645,14 @@ function sampleHeightNearest(h, n, u, v) {
   // -------------------- Meandering rivers --------------------
   // Every river is traced from its source along the flow directions until it joins
   // another river, a lake or the sea. The cell path is smoothed (Chaikin corner
-  // cutting), then bent sideways by a wave whose wavelength and amplitude grow with
-  // the river's size; on steep ground the bends fade out. Ends stay fixed so
+  // cutting), then bent sideways by an uneven wave: a smooth noise along the river, so loops
+  // differ in length and depth (an even sine looked like a circuit trace). Bends grow with the
+  // river; on steep ground they shrink but never vanish. Ends stay fixed so
   // tributaries meet their river. Lines are drawn anti-aliased, wider downstream.
-  const MEANDER_AMP = 3.8;        // px at 768, for a big lowland river
-  const MEANDER_WAVE = 20;        // px at 768, for a big river
-  const MEANDER_FLAT_SLOPE = 0.006; // above this slope (per px at 768) bends fade out
+  const MEANDER_AMP = 6;          // px at 768, for a big lowland river
+  const MEANDER_WAVE = 26;        // px at 768, for a big river (average loop length)
+  const MEANDER_FLAT_SLOPE = 0.006; // above this slope (per px at 768) bends shrink
+  const MEANDER_STEEP = 0.35;     // share of the bend left on steep ground
 
   function chaikin(pts, passes) {
     let p = pts;
@@ -1674,7 +1732,7 @@ function sampleHeightNearest(h, n, u, v) {
         len.push(len[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y));
       }
       const total = len[len.length - 1];
-      let phase = rng() * Math.PI * 2;
+      let phase = rng() * 50; // where along the noise this river starts
       const bent = pts.map((p, k) => {
         const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
         let tx = b.x - a.x, ty = b.y - a.y;
@@ -1685,12 +1743,15 @@ function sampleHeightNearest(h, n, u, v) {
           h[idx(wrapX(cx + 1, n), cy, n)] - h[idx(wrapX(cx - 1, n), cy, n)],
           h[idx(cx, Math.min(nh - 1, cy + 1), n)] - h[idx(cx, Math.max(0, cy - 1), n)]
         ) * 0.5 / px;
-        const flat = 1 - smoothstep(clamp(slope / MEANDER_FLAT_SLOPE, 0, 1));
+        const flat = MEANDER_STEEP + (1 - MEANDER_STEEP) * (1 - smoothstep(clamp(slope / MEANDER_FLAT_SLOPE, 0, 1)));
         const wave = (8 + MEANDER_WAVE * p.f) * px;
-        if (k > 0) phase += ((len[k] - len[k - 1]) / wave) * Math.PI * 2 * (0.75 + 0.5 * valueNoise2(len[k] * 0.05, s * 0.01, seed + 4300));
+        if (k > 0) phase += (len[k] - len[k - 1]) / wave; // in loops
         const taper = clamp(Math.min(len[k], total - len[k]) / (wave * 0.5), 0, 1);
         const amp = (0.6 + MEANDER_AMP * p.f) * px * flat * taper;
-        const off = Math.sin(phase) * amp;
+        // two scales of smooth noise along the river: big uneven loops and small wobbles
+        const row = s * 0.0137;
+        const off = ((valueNoise2(phase, row, seed + 4300) - 0.5) * 3.2
+          + (valueNoise2(phase * 2.7, row + 50, seed + 4301) - 0.5) * 0.9) * amp;
         return { x: p.x - ty * off, y: p.y + tx * off, f: p.f };
       });
 
@@ -1892,8 +1953,25 @@ function sampleHeightNearest(h, n, u, v) {
     12: [154, 156, 96],  // shrubland: olive
     13: [166, 190, 142], // alpine meadow: fresh light green
     14: [134, 122, 112], // bare rock: brownish grey
-    15: [92, 140, 146],  // wetland: blue-teal
+    15: [128, 148, 98],  // wetland: marsh olive (a bluish one read as a smeared river)
   };
+
+  // Fewer zones (the default view): close zones share one colour, so the map reads at a
+  // glance; the hover still names the exact zone. Each group is shown by its first id.
+  const ZONE_GROUPS = [
+    { key: 'forest', ids: [8, 9, 10, 11], c: [62, 118, 72] },     // forests
+    { key: 'taiga', ids: [4], c: [52, 88, 80] },
+    { key: 'grass', ids: [3, 7, 12], c: [188, 182, 116] },        // steppe, savanna, shrubs
+    { key: 'desert', ids: [1, 2], c: [214, 194, 150] },
+    { key: 'cold', ids: [5, 13], c: [158, 172, 150] },            // tundra, alpine meadows
+    { key: 'rock', ids: [14], c: [134, 122, 112] },
+    { key: 'snow', ids: [6], c: ATLAS.snow },
+  ];
+  const GROUP_COLORS = {};
+  for (const g of ZONE_GROUPS) for (const id of g.ids) GROUP_COLORS[id] = g.c;
+  let MORE_ZONES = false; // set by render() / redraw()
+  let LAST_DRAW = null;    // drawMap arguments of the last map
+  const zoneColors = () => (MORE_ZONES ? ATLAS_BIOMES : GROUP_COLORS);
 
   // Ragged borders: colours and heights are read from a point shifted by fine noise,
   // so every border becomes jagged and crisp (no blending, no smudging).
@@ -1904,6 +1982,29 @@ function sampleHeightNearest(h, n, u, v) {
   function smoothstep01(a, b, x) {
     const t = clamp((x - a) / (b - a), 0, 1);
     return t * t * (3 - 2 * t);
+  }
+
+  // A copy of the zone ids with every wetland cell given a neighbouring zone, spreading in
+  // from the edges of each wetland patch (they are bands a few px wide along rivers)
+  function absorbWetlands(ids, n, nh) {
+    const out = Int16Array.from(ids);
+    for (let pass = 0; pass < 40; pass++) {
+      let left = 0;
+      const prev = Int16Array.from(out);
+      for (let y = 0; y < nh; y++) {
+        for (let x = 0; x < n; x++) {
+          const i = idx(x, y, n);
+          if (prev[i] !== 15) continue;
+          const nb = [idx(wrapX(x - 1, n), y, n), idx(wrapX(x + 1, n), y, n),
+            idx(x, Math.max(0, y - 1), n), idx(x, Math.min(nh - 1, y + 1), n)];
+          let got = 0;
+          for (const j of nb) if (prev[j] !== 15 && prev[j] !== 0) { got = prev[j]; break; }
+          if (got) out[i] = got; else left++;
+        }
+      }
+      if (!left) break;
+    }
+    return out;
   }
 
 function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, hf, seed, down) {
@@ -1943,11 +2044,14 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
       if (SKETCH.K[i] || (SKETCH.coreS[i] > 0.5 && h[i] <= seaLevel)) lake[i] = 1;
     }
   }
-  const lakeSoft = blurred(lake, n, Math.max(1, Math.round(1 * px)));
   window.TerrainMap.lastLake = lake; // for the hover tooltip
 
   // Rivers: traced as smooth meandering lines (see rasterizeRivers), 0..1 coverage
   const river = rasterizeRivers(h, acc, down, n, seaLevel, riverThreshold, lake, openSea, seed);
+
+  // Fewer zones: wetlands are not a group of their own; they take the colour of the zone
+  // around them (grown in from the neighbours). The hover still names them.
+  if (!MORE_ZONES && mode !== 'height') biomeIds = absorbWetlands(biomeIds, n, nh);
 
   // Land mask and per-pixel base colour
   const land = new Float32Array(N);
@@ -1956,7 +2060,7 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
   for (let i = 0; i < N; i++) {
     if (openSea[i]) continue;
     land[i] = 1; // includes inland water, drawn as lake on top
-    const c = mode === 'height' ? ATLAS.lowland : (ATLAS_BIOMES[biomeIds[i]] || ATLAS.lowland);
+    const c = mode === 'height' ? ATLAS.lowland : (zoneColors()[biomeIds[i]] || ATLAS.lowland);
     R[i] = c[0]; G[i] = c[1]; B[i] = c[2];
     if (mode !== 'height' && biomeIds[i] === 6) snow[i] = 1;
   }
@@ -1965,14 +2069,32 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
 
   // Softened zone colours (land only, so coasts don't pull in black): borders between
   // zones get a narrow blend instead of a hard cut, zones themselves stay flat
-  const ZONE_BLEND = 0.55;
+  const ZONE_BLEND = 0.2; // little: a wide blend looked like water spilt on the colours
   const blendR = Math.max(1, Math.round(2 * px));
   const landSoft = blurred(land, n, blendR);
   const RS = blurred(R, n, blendR), GS = blurred(G, n, blendR), BS = blurred(B, n, blendR);
   const zones = mode !== 'height';
 
-  // Heights for the elevation layers: almost raw, so contours stay crisp
+  // Heights for the elevation wash (smooth) and for the hillshade: a broad one that shows
+  // ridges and valleys, plus the raw heights for fine detail
   const hc = blurred(h, n, 1);
+  const hBroad = blurred(h, n, Math.max(1, Math.round(2 * px)));
+  const zBroad = 9 / px, zFine = 5 / px; // vertical exaggeration (heights are tiny per px)
+
+  // Coastline: land pixels that touch open sea (1) or a lake (2), 4 neighbours
+  const coast = new Uint8Array(N);
+  for (let y = 0; y < nh; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = idx(x, y, n);
+      if (!land[i] || lake[i]) continue;
+      const nb = [idx(wrapX(x - 1, n), y, n), idx(wrapX(x + 1, n), y, n),
+        idx(x, Math.max(0, y - 1), n), idx(x, Math.min(nh - 1, y + 1), n)];
+      for (const j of nb) {
+        if (!land[j]) { coast[i] = 1; break; }
+        if (lake[j]) coast[i] = 2;
+      }
+    }
+  }
 
   // Jitter offset per pixel: colour and height are taken from a nearby point,
   // which turns every border into a crisp jagged line
@@ -2037,36 +2159,33 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
           b = lerp(b, BS[j] / landSoft[j], ZONE_BLEND);
         }
 
-        // Elevation: stacked translucent ink layers with crisp jagged contours, no rim
-        const alt = clamp((hc[j] - seaLevel) / (1 - seaLevel + 1e-9), 0, 1);
-        const ew = 0.002;
-        const inkK = 1 - 0.75 * snowSoft[i]; // keep snow fields light
-        for (const level of ATLAS.layers) {
-          const cover = smoothstep01(level - ew, level + ew, alt);
-          if (cover <= 0) break;
-          const a = ATLAS.inkAlpha * cover * inkK;
-          r = lerp(r, ATLAS.ink[0], a); g = lerp(g, ATLAS.ink[1], a); b = lerp(b, ATLAS.ink[2], a);
-        }
+        // Elevation: a smooth wash, darker with height (no terraces)
+        const alt = clamp((hc[i] - seaLevel) / (1 - seaLevel + 1e-9), 0, 1);
+        const wash = reliefWash(alt) * (1 - 0.75 * snowSoft[i]); // keep snow fields light
+        r = lerp(r, ATLAS.ink[0], wash); g = lerp(g, ATLAS.ink[1], wash); b = lerp(b, ATLAS.ink[2], wash);
 
-        // Relief shading (flat ground has hillshade ~0.7)
-        const sh = hillshade(h, n, x, y);
-        const shade = clamp(1 + (sh - 0.7) * 0.72, 0.76, 1.14); // a bit stronger: relief reads better
+        // Hillshade, light from the north-west: broad ridges plus fine detail; 1 = flat
+        const sh = 0.45 * shadeAt(hBroad, n, x, y, zBroad) + 0.55 * shadeAt(h, n, x, y, zFine);
+        const shade = clamp(1 + (sh - 1) * 0.9, 0.58, 1.2);
         r *= shade; g *= shade; b *= shade;
 
-        // Pale edge along the shore
-        const shoreK = (1 - smoothstep01(0.55, 0.95, nearWater[i])) * 0.55 * clamp(nearShelf[i] * 2.5, 0, 1);
+        // Pale edge along shallow shores (beaches), inside the coastline
+        const shoreK = (1 - smoothstep01(0.55, 0.95, nearWater[i])) * 0.4 * clamp(nearShelf[i] * 2.5, 0, 1);
         r = lerp(r, ATLAS.shore[0], shoreK); g = lerp(g, ATLAS.shore[1], shoreK); b = lerp(b, ATLAS.shore[2], shoreK);
 
-        // Lakes
-        if (lakeSoft[i] > 0) {
-          const a = smoothstep01(0.15, 0.6, lakeSoft[i]) * 0.92;
-          r = lerp(r, ATLAS.lake[0], a); g = lerp(g, ATLAS.lake[1], a); b = lerp(b, ATLAS.lake[2], a);
-        }
-
-        // Rivers: the core line, and a wider soft band for strong rivers
-        const rv = river[i] * 0.92 * (1 - lakeSoft[i]);
+        // Rivers
+        const rv = river[i] * 0.95 * (1 - lake[i]);
         if (rv > 0) {
           r = lerp(r, ATLAS.river[0], rv); g = lerp(g, ATLAS.river[1], rv); b = lerp(b, ATLAS.river[2], rv);
+        }
+
+        // Lakes: crisp edge, like the sea
+        if (lake[i]) { r = ATLAS.lake[0]; g = ATLAS.lake[1]; b = ATLAS.lake[2]; }
+
+        // Coastline: a thin dark line on the land side (lighter around lakes)
+        if (coast[i]) {
+          const a = coast[i] === 1 ? 0.8 : 0.55;
+          r = lerp(r, ATLAS.coast[0], a); g = lerp(g, ATLAS.coast[1], a); b = lerp(b, ATLAS.coast[2], a);
         }
       }
 
@@ -2523,7 +2642,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 
     // 6) Hydrology: fill depressions (with a tiny slope), D8 flow, rain-weighted accumulation
     const { filled: hf, order: flowOrder } = fillDepressions(h, n, seaLevel);
-    const down = computeFlowDir(hf, n);
+    const down = computeFlowDir(hf, n, seed); // rivers wander in curves (see computeFlowDir)
     const runoff = new Float32Array(n * nh);
     for (let i = 0; i < runoff.length; i++) {
       runoff[i] = h[i] > seaLevel ? RUNOFF_BASE + RUNOFF_RAIN * rain[i] : 0;
@@ -2536,6 +2655,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	const mode = (opts.mode === 'height') ? 'height' : (opts.mode === 'wind' ? 'wind' : 'biomes');
 
 	if (mode === 'wind') {
+	  LAST_DRAW = null;
 	  drawWindDebug(ctx, windGrid, n, nh);
 	  return;
 	}
@@ -2580,7 +2700,10 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	window.TerrainMap.lastTemp = temp;
 	window.TerrainMap.lastPlanet = { ...PLANET };
 
-drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, hf, seed, down);
+    MORE_ZONES = !!opts.moreZones;
+    // kept for redraw(): switching "more zones" repaints without building a new world
+    LAST_DRAW = [ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, hf, seed, down];
+    drawMap(...LAST_DRAW);
 	
   }
 
@@ -2592,5 +2715,15 @@ drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, de
     // the planet module (planet-system.js) uses these for its explanations
     annualInsolation, latTempFor: (p) => buildLatTemp({ ...EARTH, ...p }),
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
+    // the colour a zone has on the map now (groups unless "more zones")
+    zoneColor: (id) => zoneColors()[id],
+    groups: ZONE_GROUPS,
+    moreZones: () => MORE_ZONES,
+    // repaint the last map with fewer / more zones (the sketch, if any, is still in SKETCH)
+    redraw(more) {
+      MORE_ZONES = !!more;
+      if (LAST_DRAW) drawMap(...LAST_DRAW);
+      return !!LAST_DRAW;
+    },
   };
 })();
