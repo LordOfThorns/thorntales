@@ -64,6 +64,20 @@
     if (!host || !TM) return;
     mode = mode || TM.lastMode || 'biomes';
 
+    if (mode === 'currents') {
+      host.hidden = false;
+      // cold blue .. sea .. warm red, as the tint in drawCurrents
+      const sea = [52, 92, 120];
+      const steps = [];
+      for (let k = 0; k <= 10; k++) {
+        const a = k / 5 - 1, s = Math.abs(a) * 0.65, c = a > 0 ? [214, 86, 62] : [64, 140, 226];
+        steps.push(sea.map((v, q) => Math.round(v * (1 - s) + c[q] * s)));
+      }
+      host.innerHTML = `
+        <h2 class="legend__title">${escapeHtml(t('legend.currents'))}</h2>
+        ${ramp(steps, t('legend.cold'), t('legend.warm'), t('legend.currentsHint'))}`;
+      return;
+    }
     if (mode === 'wind') {
       host.hidden = true;
       return;

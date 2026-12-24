@@ -153,7 +153,7 @@
 
   // The drawn map plus what needs no new map (planet-system.js): snow, ice and dry seasons
   // for the chosen moment of the year (or ice that stays all year), and the colour of
-  // the starlight. Not in the wind view.
+  // the starlight. Not in the wind and currents views.
   function compose() {
     if (!work.width) return;
     shown.width = work.width;
@@ -161,7 +161,7 @@
     const g = shown.getContext('2d');
     g.drawImage(work, 0, 0);
     const PS = window.PlanetSystem;
-    if (TerrainMap.lastMode !== 'wind' && TerrainMap.seasonLayer) {
+    if (TerrainMap.lastMode !== 'wind' && TerrainMap.lastMode !== 'currents' && TerrainMap.seasonLayer) {
       const layer = TerrainMap.seasonLayer(PS ? PS.season() : null);
       if (layer) g.drawImage(layer, 0, 0);
       const tint = PS && PS.tint();

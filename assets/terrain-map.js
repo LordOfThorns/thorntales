@@ -1326,6 +1326,265 @@ function sampleHeightNearest(h, n, u, v) {
     return t;
   }
 
+  // -------------------- Ocean currents --------------------
+  // Wind-driven gyres, as in the classic models of ocean circulation (Sverdrup interior
+  // + a Stommel western boundary layer): the curl of the wind stress is balanced by the
+  // change of the Coriolis force with latitude (beta), so the inside of every ocean basin
+  // drifts slowly north or south and the water comes back in a narrow, fast current along
+  // the western edge of the basin (the Gulf Stream, the Kuroshio). The stream function is
+  // integrated westward along each row from the eastern shore of the basin.
+  // On top: the direct wind drift of the surface water and the Ekman transport (to the
+  // right of the wind in the north, to the left in the south); where it carries water
+  // away from a coast, or apart along the equator under the trade winds, cold deep water
+  // comes up (upwelling: Peru, California, Namibia).
+  // The water carries heat: the sea temperature is moved along the currents and relaxed
+  // towards the latitude climate. The anomaly (the zonal mean removed: Earth's latitude
+  // curve already holds the mean heat transport) is added to the sea and, carried by the
+  // wind, to the coasts: mild winters behind warm currents, cool dry coasts with fogs by
+  // cold ones. Everything follows the planet: no gyres on a tidally locked world, weak
+  // ones on a slowly turning planet, more and narrower ones on a fast one (more wind cells).
+  const GYRE_K = { 1: 0.35, 3: 1, 5: 1 }; // gyre strength by the number of wind cells
+  const GYRE_SCALE = 0.008;    // stream function -> speed (speed ~1 in a strong western current)
+  const WBC_WIDTH = 1.3;       // western boundary layer, grid cells
+  const PSI_DAMP = 0.01;       // friction of open circulation (rows of open ocean round the planet)
+  const PSI_SWEEPS = 220;      // Gauss-Seidel sweeps
+  const DRIFT = 0.07;          // direct wind drift of the surface water
+  const SST_RELAX = 0.4;       // map heights a current at speed 1 carries its heat (e-fold)
+  const UPWELL_T = 0.14;       // how much colder upwelled water is (temperature index)
+  const ANOM_MAX = 0.11;       // cap of the sea temperature anomaly (~7 C)
+  const AIR_REACH = 0.08;      // map heights the wind carries the sea's mark inland (e-fold)
+  const AIR_GAIN = 1.0;        // share of the sea anomaly felt on the coast
+  const OCEAN_STAB = 8;        // rain on land: x exp(k * anomaly), cold coasts are dry
+
+  function buildOcean(h, n, seaLevel, temp, wind) {
+    const g = wind.g, gh = wind.gh, G = g * gh;
+    const nh = h.length / n;
+    const sx = n / g, sy = nh / gh;
+    const D = 1 / gh; // cell size in map heights
+
+    // coarse land share and mean sea temperature per cell
+    const landF = new Float32Array(G), Tb = new Float32Array(G);
+    for (let y = 0; y < gh; y++) {
+      const y0 = Math.floor(y * sy), y1 = Math.max(y0 + 1, Math.floor((y + 1) * sy));
+      for (let x = 0; x < g; x++) {
+        const x0 = Math.floor(x * sx), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sx));
+        let l = 0, c = 0, ts = 0, tc = 0, ta = 0;
+        for (let yy = y0; yy < y1; yy++) {
+          for (let xx = x0; xx < x1; xx++) {
+            const i = idx(xx, yy, n);
+            c++; ta += temp[i];
+            if (h[i] > seaLevel) l++; else { ts += temp[i]; tc++; }
+          }
+        }
+        const j = idx(x, y, g);
+        landF[j] = l / c;
+        Tb[j] = tc ? ts / tc : ta / c;
+      }
+    }
+    const sea = new Uint8Array(G);
+    for (let j = 0; j < G; j++) sea[j] = landF[j] < 0.5 ? 1 : 0;
+    // islands do not stop a gyre: only land masses of some size are walls
+    const wall = new Uint8Array(G);
+    for (let j = 0; j < G; j++) wall[j] = 1 - sea[j];
+    dropSmallRegions(wall, g, Math.max(4, Math.round(14 * (gh / 106) * (gh / 106))));
+
+    const cosY = new Float32Array(gh), latY = new Float32Array(gh);
+    for (let y = 0; y < gh; y++) {
+      latY[y] = (0.5 - y / (gh - 1)) * Math.PI; // + north
+      cosY[y] = Math.max(0.12, Math.cos(latY[y]));
+    }
+
+    // wind stress (quadratic in the wind speed), east and north components
+    const tx = new Float32Array(G), tn = new Float32Array(G);
+    for (let j = 0; j < G; j++) {
+      const s = wind.spd[j];
+      tx[j] = wind.vx[j] * s * s;
+      tn[j] = -wind.vy[j] * s * s; // screen y points south
+    }
+
+    const locked = PLANET.locked;
+    const gk = locked ? 0 : (GYRE_K[PLANET.cells] ?? 1);
+    const psi = new Float32Array(G);
+    if (gk > 0) {
+      // curl of the stress on the sphere: d(tn)/dx - d(tx cos)/dy / cos
+      const curl = new Float32Array(G);
+      for (let y = 0; y < gh; y++) {
+        const ym = Math.max(0, y - 1), yp = Math.min(gh - 1, y + 1);
+        for (let x = 0; x < g; x++) {
+          const j = idx(x, y, g);
+          const dtn = (tn[idx(wrapX(x + 1, g), y, g)] - tn[idx(wrapX(x - 1, g), y, g)]) / (2 * D * cosY[y]);
+          // north is y - 1
+          const dtx = (tx[idx(x, ym, g)] * cosY[ym] - tx[idx(x, yp, g)] * cosY[yp]) / ((yp - ym) * D * cosY[y]);
+          curl[j] = dtn - dtx;
+        }
+      }
+      // Stommel's equation on the grid: WBC * laplace(psi) + d(psi)/dx_east = curl / beta,
+      // psi = 0 on the shores. beta ~ cos(lat) and the east step of a cell ~ cos(lat), so
+      // they cancel. Far from the western shore it is Sverdrup's balance (psi integrated
+      // westward from the eastern shore), near it the friction term closes the gyre in a
+      // narrow current. Gauss-Seidel sweeping each row from east to west carries the
+      // westward integration in one sweep; the sweeps then smooth it across the rows.
+      // A little damping keeps rows of open ocean round the planet finite.
+      const K = 4 * WBC_WIDTH + 1 + PSI_DAMP;
+      for (let it = 0; it < PSI_SWEEPS; it++) {
+        for (let y = 1; y < gh - 1; y++) {
+          for (let x = g - 1; x >= 0; x--) {
+            const j = idx(x, y, g);
+            if (wall[j]) continue;
+            const e = psi[idx(wrapX(x + 1, g), y, g)], w = psi[idx(wrapX(x - 1, g), y, g)];
+            const nb = e + w + psi[j - g] + psi[j + g];
+            psi[j] = (WBC_WIDTH * nb + e - curl[j] * D) / K;
+          }
+        }
+      }
+    }
+    // velocities (screen directions: x east, y south), in "speed units"
+    const ux = new Float32Array(G), uy = new Float32Array(G);
+    for (let y = 0; y < gh; y++) {
+      const ym = Math.max(0, y - 1), yp = Math.min(gh - 1, y + 1);
+      const lat = latY[y], alat = Math.abs(lat);
+      // the surface drift turns ~30 deg to the right of the wind in the north (left in the south)
+      const a = (lat >= 0 ? 1 : -1) * 0.52 * clamp(alat / 0.17, 0, 1);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      for (let x = 0; x < g; x++) {
+        const j = idx(x, y, g);
+        if (!sea[j]) continue;
+        const U = (psi[idx(x, yp, g)] - psi[idx(x, ym, g)]) / ((yp - ym) * D);
+        const V = (psi[idx(wrapX(x + 1, g), y, g)] - psi[idx(wrapX(x - 1, g), y, g)]) / (2 * D * cosY[y]);
+        const de = DRIFT * (tx[j] * ca + tn[j] * sa);  // clockwise turn by a
+        const dn = DRIFT * (-tx[j] * sa + tn[j] * ca);
+        ux[j] = gk * GYRE_SCALE * U + de;
+        uy[j] = -(gk * GYRE_SCALE * V + dn);
+      }
+    }
+
+    // upwelling: Ekman transport away from a coast, and apart along the equator
+    const LS = blurred(landF, g, 1);
+    const up = new Float32Array(G);
+    if (!locked) {
+      const fMin = Math.sin(5 * Math.PI / 180);
+      for (let y = 1; y < gh - 1; y++) {
+        const lat = latY[y];
+        const f = Math.sin(lat);
+        const fe = (f >= 0 ? 1 : -1) * Math.max(fMin, Math.abs(f));
+        const eq = Math.exp(-Math.pow(lat / (6 * Math.PI / 180), 2));
+        for (let x = 0; x < g; x++) {
+          const j = idx(x, y, g);
+          if (!sea[j]) continue;
+          let u = 0;
+          if (LS[j] > 0.04) {
+            // offshore direction: down the land share (east, north)
+            const ne = -(LS[idx(wrapX(x + 1, g), y, g)] - LS[idx(wrapX(x - 1, g), y, g)]);
+            const nn = (LS[idx(x, y + 1, g)] - LS[idx(x, y - 1, g)]); // north = y - 1
+            const len = Math.hypot(ne, nn);
+            if (len > 1e-4) {
+              const me = tn[j] / fe, mn = -tx[j] / fe; // Ekman transport
+              u += Math.max(0, (me * ne + mn * nn) / len) * 0.15 * clamp(LS[j] / 0.25, 0, 1);
+            }
+          }
+          u += Math.max(0, -tx[j]) * eq * 0.8; // trade winds pull the water apart at the equator
+          up[j] = 1 - Math.exp(-u);
+        }
+      }
+    }
+
+    // sea temperature carried by the currents
+    let th = Float32Array.from(Tb), thn = new Float32Array(G);
+    const lam = 1 / (SST_RELAX * gh);
+    // a tidally locked world: the surface water only drifts with the wind towards the point
+    // under the star; how its heat reaches the night side needs a model of its own, so no
+    // temperature marks there
+    const steps = locked ? 0 : Math.ceil(3 * SST_RELAX * gh);
+    for (let it = 0; it < steps; it++) {
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < g; x++) {
+          const j = idx(x, y, g);
+          if (!sea[j]) { thn[j] = Tb[j]; continue; }
+          // where this water was one step ago (bilinear over sea cells only)
+          const px = x - ux[j], py = clamp(y - uy[j], 0, gh - 1);
+          const fx = Math.floor(px), fy = Math.min(gh - 2, Math.floor(py));
+          const ax = px - fx, ay = py - fy;
+          let s = 0, w = 0;
+          for (let c = 0; c < 4; c++) {
+            const cx = wrapX(fx + (c & 1), g), cy = fy + (c >> 1);
+            const k = idx(cx, cy, g);
+            if (!sea[k]) continue;
+            const wt = ((c & 1) ? ax : 1 - ax) * ((c >> 1) ? ay : 1 - ay);
+            s += th[k] * wt; w += wt;
+          }
+          const v = w > 1e-6 ? s / w : th[j];
+          const target = Tb[j] - UPWELL_T * up[j];
+          const l = Math.min(1, lam * (1 + 3 * up[j]));
+          thn[j] = v + (target - v) * l;
+        }
+      }
+      const t = th; th = thn; thn = t;
+    }
+
+    // anomaly: zonal mean removed, softly capped
+    const A = new Float32Array(G);
+    for (let y = 0; y < gh; y++) {
+      let s = 0, c = 0;
+      for (let x = 0; x < g; x++) { const j = idx(x, y, g); if (sea[j]) { s += th[j] - Tb[j]; c++; } }
+      const mean = c ? s / c : 0;
+      for (let x = 0; x < g; x++) {
+        const j = idx(x, y, g);
+        if (sea[j]) A[j] = ANOM_MAX * Math.tanh((th[j] - Tb[j] - mean) / ANOM_MAX);
+      }
+    }
+
+    // the sea's mark carried inland by the wind (fading over land)
+    let F = Float32Array.from(A), Fn = new Float32Array(G);
+    const airSteps = Math.ceil(3 * AIR_REACH * gh) + 6;
+    for (let it = 0; it < airSteps; it++) {
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < g; x++) {
+          const j = idx(x, y, g);
+          if (sea[j]) { Fn[j] = A[j]; continue; }
+          const s = wind.spd[j];
+          const px = x - wind.vx[j] * s, py = clamp(y - wind.vy[j] * s, 0, gh - 1);
+          const fx = Math.floor(px), fy = Math.min(gh - 2, Math.floor(py));
+          const ax = px - fx, ay = py - fy;
+          const k00 = idx(wrapX(fx, g), fy, g), k10 = idx(wrapX(fx + 1, g), fy, g);
+          const k01 = idx(wrapX(fx, g), fy + 1, g), k11 = idx(wrapX(fx + 1, g), fy + 1, g);
+          const v = lerp(lerp(F[k00], F[k10], ax), lerp(F[k01], F[k11], ax), ay);
+          const nb = (F[idx(wrapX(x - 1, g), y, g)] + F[idx(wrapX(x + 1, g), y, g)]
+            + F[idx(x, Math.max(0, y - 1), g)] + F[idx(x, Math.min(gh - 1, y + 1), g)]) * 0.25;
+          const decay = Math.exp(-Math.max(s, 0.3) / (AIR_REACH * gh));
+          Fn[j] = (0.75 * v + 0.25 * nb) * decay;
+        }
+      }
+      const t = F; F = Fn; Fn = t;
+    }
+    for (let j = 0; j < G; j++) if (!sea[j]) F[j] *= AIR_GAIN;
+
+    return { g, gh, sea, ux, uy, up, A, F, landF };
+  }
+
+  // bilinear sample of a field on the ocean grid at map coordinates (u wraps, v clamped)
+  function oceanSample(o, field, u, v) {
+    const x = (u - Math.floor(u)) * o.g - 0.5;
+    const y = clamp(v * o.gh - 0.5, 0, o.gh - 1);
+    const fx = Math.floor(x), fy = Math.min(o.gh - 2, Math.floor(y));
+    const ax = x - fx, ay = y - fy;
+    const x0 = wrapX(fx, o.g), x1 = wrapX(fx + 1, o.g);
+    return lerp(
+      lerp(field[idx(x0, fy, o.g)], field[idx(x1, fy, o.g)], ax),
+      lerp(field[idx(x0, fy + 1, o.g)], field[idx(x1, fy + 1, o.g)], ax), ay);
+  }
+
+  // the currents' heat added to the temperature map (sea and coasts)
+  function applyOcean(temp, h, n, seaLevel, o) {
+    const nh = temp.length / n;
+    for (let y = 0; y < nh; y++) {
+      const v = (y + 0.5) / nh;
+      for (let x = 0; x < n; x++) {
+        const i = idx(x, y, n);
+        temp[i] = clamp(temp[i] + oceanSample(o, o.F, (x + 0.5) / n, v), 0, 1);
+      }
+    }
+  }
+
   // -------------------- Moisture / rain --------------------
   // Moisture is transported by the wind on a coarse grid (semi-Lagrangian advection),
   // iterated until it reaches a steady state:
@@ -1346,7 +1605,7 @@ function sampleHeightNearest(h, n, u, v) {
   const MONSOON = 0.35;        // strongest onshore wind part (the belt wind is ~1)
   const MONSOON_R = 14;        // coarse cells: how far from the coast land counts
 
-  function computeRain(h, n, seaLevel, temp, wind, desertStrength) {
+  function computeRain(h, n, seaLevel, temp, wind, desertStrength, ocean) {
     const ds = clamp(desertStrength ?? 0.35, 0, 1);
     const nh = h.length / n;           // map height (n is the width)
     const cgh = Math.min(nh, 192);     // coarse grid: height, and square cells
@@ -1481,6 +1740,16 @@ function sampleHeightNearest(h, n, u, v) {
         trop[y] = 1 - smoothstep01(swing * 0.45, swing, lat);
       }
     }
+    // the mark of the sea currents on the air over land: cold coasts are stable and dry
+    const stab = new Float32Array(cg * cgh).fill(1);
+    if (ocean) {
+      for (let y = 0; y < cgh; y++) {
+        for (let x = 0; x < cg; x++) {
+          const j = idx(x, y, cg);
+          if (land[j]) stab[j] = Math.exp(OCEAN_STAB * oceanSample(ocean, ocean.F, (x + 0.5) / cg, (y + 0.5) / cgh));
+        }
+      }
+    }
     const evap = (j) => 0.35 + 0.65 * T[j];
     const capacity = (j) => 0.2 + 0.8 * T[j];
     for (let j = 0; j < Q.length; j++) Q[j] = land[j] ? 0 : evap(j);
@@ -1519,7 +1788,7 @@ function sampleHeightNearest(h, n, u, v) {
             const tk = trop[y] * clamp((T[j] - 0.45) / 0.3, 0, 1); // warm tropics only
             let rate = pBase + ITCZ_RAIN * tk + (lift > 0 ? kOro * lift : 0);
             if (lift < 0) rate *= Math.exp(kShadow * lift);
-            rate *= belt[j];
+            rate *= belt[j] * stab[j];
             let p = q * clamp(rate, 0, 0.9);
             const excess = q - p - capacity(j);
             if (excess > 0) p += excess;
@@ -2060,6 +2329,7 @@ function sampleHeightNearest(h, n, u, v) {
   for (const g of ZONE_GROUPS) for (const id of g.ids) GROUP_COLORS[id] = g.c;
   let MORE_ZONES = false; // set by render() / redraw()
   let LAST_DRAW = null;    // drawMap arguments of the last map
+  let LAST_CURRENTS = null; // drawCurrents arguments when the currents view is shown
   const zoneColors = () => (MORE_ZONES ? ATLAS_BIOMES : GROUP_COLORS);
 
   // Ragged borders: colours and heights are read from a point shifted by fine noise,
@@ -2391,6 +2661,86 @@ function drawWindDebug(ctx, wind, n, nh) {
   }
 }
 
+
+// The currents view: the map dimmed, the sea tinted by its temperature anomaly (warm red,
+// cold blue) and streamlines with arrowheads along the currents (longer = faster)
+function drawCurrents(ctx, o, h, n, seaLevel, seed) {
+  const nh = h.length / n;
+  const px = nh / 768;
+  const img = ctx.getImageData(0, 0, n, nh);
+  const d = img.data;
+  const sample = (f, u, v) => window.TerrainMap._oceanSample(o, f, u, v);
+  for (let y = 0; y < nh; y++) {
+    const v = (y + 0.5) / nh;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x, k = i * 4;
+      if (h[i] > seaLevel) { // land: faded towards the night colour
+        d[k] = d[k] * 0.45 + 14; d[k + 1] = d[k + 1] * 0.45 + 16; d[k + 2] = d[k + 2] * 0.45 + 26;
+        continue;
+      }
+      const a = sample(o.A, (x + 0.5) / n, v) / 0.09; // ~ -1 .. 1
+      const s = Math.min(1, Math.abs(a)) * 0.65;
+      const c = a > 0 ? [214, 86, 62] : [64, 140, 226];
+      d[k] = d[k] * (1 - s) + c[0] * s; d[k + 1] = d[k + 1] * (1 - s) + c[1] * s; d[k + 2] = d[k + 2] * (1 - s) + c[2] * s;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // streamlines from a jittered grid
+  const rnd = mulberry32(seed ^ 0x5eed);
+  const step = Math.max(12, Math.round(22 * px));
+  const sea = (x, y) => {
+    const gx = clamp(Math.floor(((x % n) + n) % n / n * o.g), 0, o.g - 1);
+    const gy = clamp(Math.floor(y / nh * o.gh), 0, o.gh - 1);
+    return o.sea[gy * o.g + gx];
+  };
+  const vel = (x, y) => {
+    const u = x / n, v = y / nh;
+    return [sample(o.ux, u, v), sample(o.uy, u, v)];
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(244, 238, 222, 0.82)';
+  ctx.fillStyle = 'rgba(244, 238, 222, 0.82)';
+  ctx.lineWidth = Math.max(1, 1.1 * px);
+  for (let y0 = step / 2; y0 < nh; y0 += step) {
+    for (let x0 = step / 2; x0 < n; x0 += step) {
+      let x = x0 + (rnd() - 0.5) * step * 0.8, y = y0 + (rnd() - 0.5) * step * 0.8;
+      if (!sea(x, y)) continue;
+      const [vx0, vy0] = vel(x, y);
+      const s0 = Math.hypot(vx0, vy0);
+      if (s0 < 0.04) continue;
+      // length grows with speed, like a short exposure of drifting floats
+      const len = Math.min(3.2, 0.6 + 2.2 * Math.sqrt(s0)) * step * 0.55;
+      const pts = [[x, y]];
+      let done = 0;
+      const ds = Math.max(1.5, 2.5 * px);
+      while (done < len) {
+        const [vx, vy] = vel(x, y);
+        const s = Math.hypot(vx, vy);
+        if (s < 0.02) break;
+        x += vx / s * ds; y += vy / s * ds;
+        if (y < 0 || y >= nh || !sea(x, y)) break;
+        pts.push([x, y]); done += ds;
+      }
+      if (pts.length < 3) continue;
+      ctx.globalAlpha = clamp(0.35 + s0, 0.35, 1);
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+      ctx.stroke();
+      // arrowhead
+      const [ex, ey] = pts[pts.length - 1], [bx, by] = pts[pts.length - 3];
+      const ang = Math.atan2(ey - by, ex - bx), ah = Math.max(3, 3.5 * px) * (1 + 0.4 * Math.min(1, s0));
+      ctx.beginPath();
+      ctx.moveTo(ex + Math.cos(ang) * ah * 0.6, ey + Math.sin(ang) * ah * 0.6);
+      ctx.lineTo(ex + Math.cos(ang + 2.5) * ah, ey + Math.sin(ang + 2.5) * ah);
+      ctx.lineTo(ex + Math.cos(ang - 2.5) * ah, ey + Math.sin(ang - 2.5) * ah);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
 // Biome ids (colours in ATLAS_BIOMES, names in i18n.js as biome.<id>)
 const BIOME = {
   OCEAN: 0, HOT_DESERT: 1, COLD_DESERT: 2, SAVANNA: 3, TAIGA: 4, TUNDRA: 5, SNOW: 6,
@@ -2751,11 +3101,15 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 
     // 5) Climate (before hydrology: river flow depends on rain)
     const temp = computeTemperature(h, n, seaLevel, seed);
+    const windGrid = buildWindField(Math.max(64, Math.min(128, (nh / 6) | 0)), seed);
+    // 5b) Ocean currents from the wind and the shape of the seas; their heat goes into temp
+    const ocean = opts.currents === false ? null : buildOcean(h, n, seaLevel, temp, windGrid);
+    if (ocean) applyOcean(temp, h, n, seaLevel, ocean);
 	const desertStrength = clamp(opts.desertStrength ?? 0.35, 0, 1);
-	const windGrid = buildWindField(Math.max(64, Math.min(128, (nh / 6) | 0)), seed);
+
 
     // Absolute 0..1 index, no per-map min/max stretch (it used to amplify tiny differences)
-    const rain = computeRain(h, n, seaLevel, temp, windGrid, desertStrength);
+    const rain = computeRain(h, n, seaLevel, temp, windGrid, desertStrength, ocean);
 
     // 6) Hydrology: fill depressions (with a tiny slope), D8 flow, rain-weighted accumulation
     const { filled: hf, order: flowOrder } = fillDepressions(h, n, seaLevel);
@@ -2778,7 +3132,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	debugBiomeStats(h, temp, rain, n, seaLevel, desertStrength);
 
     // 7) Draw	
-	const mode = (opts.mode === 'height') ? 'height' : (opts.mode === 'wind' ? 'wind' : 'biomes');
+	const mode = ['height', 'wind', 'currents'].includes(opts.mode) ? opts.mode : 'biomes';
 
 	if (mode === 'wind') {
 	  LAST_DRAW = null;
@@ -2827,11 +3181,15 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	window.TerrainMap.lastRain = rain; window.TerrainMap.lastWind = windGrid; // for checks in the console
 	window.TerrainMap.lastPlanet = { ...PLANET };
 	window.TerrainMap.lastDesertStrength = desertStrength;
+	window.TerrainMap.lastOcean = ocean; // currents: map-point.js and the currents view
 
     MORE_ZONES = !!opts.moreZones;
     // kept for redraw(): switching "more zones" repaints without building a new world
-    LAST_DRAW = [ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, hf, seed, down];
+    // the currents view is the zone map with the currents drawn over it
+    LAST_DRAW = [ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode === 'currents' ? 'biomes' : mode, desertStrength, hf, seed, down];
+    LAST_CURRENTS = mode === 'currents' && ocean ? [ctx, ocean, h, n, seaLevel, seed] : null;
     drawMap(...LAST_DRAW);
+    if (LAST_CURRENTS) drawCurrents(...LAST_CURRENTS);
 	
   }
 
@@ -2844,6 +3202,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     annualInsolation, latTempFor: (p) => buildLatTemp({ ...EARTH, ...p }),
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
     seasonDelta, latSteps: LAT_STEPS, // for the point summary (map-point.js)
+    _oceanSample: oceanSample, // for drawCurrents (outside this closure) and map-point.js
     // the colour a zone has on the map now (groups unless "more zones")
     zoneColor: (id) => zoneColors()[id],
     groups: ZONE_GROUPS,
@@ -2852,6 +3211,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     redraw(more) {
       MORE_ZONES = !!more;
       if (LAST_DRAW) drawMap(...LAST_DRAW);
+      if (LAST_DRAW && LAST_CURRENTS) drawCurrents(...LAST_CURRENTS);
       return !!LAST_DRAW;
     },
   };

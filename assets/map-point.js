@@ -243,6 +243,21 @@
       if (iceMonths >= 12) out.push(t('feat.packIce'));
       else if (iceMonths > 0) out.push(t('feat.seaIce', { n: iceMonths }));
     }
+    // ocean currents (terrain-map.js buildOcean): direction, warmth, upwelling
+    const cur = currentAt(TM, x, y);
+    if (cur) {
+      const d = Math.round(Math.abs(cur.dC));
+      const dir = cur.speed > 0.12 ? t('dir.' + cur.dir) : '';
+      if (c.isSea) {
+        if (cur.dC >= 1.5 && dir) out.push(t('feat.currentWarm', { dir, d }));
+        else if (cur.dC <= -1.5 && dir) out.push(t('feat.currentCold', { dir, d }));
+        else if (dir) out.push(t('feat.current', { dir }));
+        if (cur.up > 0.35) out.push(t('feat.upwelling'));
+      } else if (c.around.dist <= 40 * (TM.lastHeight / 768)) {
+        if (cur.dC <= -1.5) out.push(t(Tmax >= 12 ? 'feat.coldCoastFog' : 'feat.coldCoast', { d }));
+        else if (cur.dC >= 1.5) out.push(t(lat > 30 ? 'feat.warmCoastWinter' : 'feat.warmCoast', { d }));
+      }
+    }
     if (!planet.locked) {
       const polar = 90 - (planet.tilt || 0);
       if (lat > polar && planet.tilt > 1) out.push(t('feat.polarNight'));
@@ -252,6 +267,22 @@
     return out;
   }
 
+
+  // the currents at a map pixel: temperature mark in C, flow direction (0 = north, clockwise
+  // in 8 steps), speed and upwelling; null without the ocean model
+  function currentAt(TM, x, y) {
+    const o = TM.lastOcean;
+    if (!o || !TM._oceanSample) return null;
+    const n = TM.lastSize, nh = TM.lastHeight, i = y * n + x;
+    const u = (x + 0.5) / n, v = (y + 0.5) / nh;
+    const F = TM._oceanSample(o, o.F, u, v);
+    const tNow = TM.lastTemp[i];
+    const dC = toC(tNow) - toC(tNow - F);
+    const ux = TM._oceanSample(o, o.ux, u, v), uy = TM._oceanSample(o, o.uy, u, v);
+    const ang = Math.atan2(ux, -uy); // from north, clockwise (screen y points south)
+    const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+    return { dC, dir, speed: Math.hypot(ux, uy), up: TM._oceanSample(o, o.up, u, v) };
+  }
   // ---------- Plants and animals ----------
   function life(c, TM, x, y) {
     const i = y * TM.lastSize + x;
@@ -259,7 +290,9 @@
     const Tann = c.T.reduce((a, b) => a + b, 0) / 12;
     if (c.isSea) {
       const k = Tann < 5 ? 'Cold' : Tann > 20 ? 'Warm' : 'Mild';
-      return { flora: t('flora.sea' + k), fauna: t('fauna.sea' + k) };
+      const cu = currentAt(TM, x, y);
+      const up = cu && cu.up > 0.35 ? ', ' + t('fauna.upwelling') : ''; // cold rich water
+      return { flora: t('flora.sea' + k), fauna: t('fauna.sea' + k) + up };
     }
     if (c.isLake) return { flora: t('flora.lake'), fauna: t(Tann > 18 ? 'fauna.lakeWarm' : 'fauna.lake') };
     const warm = Tann > 20 && has('flora.' + id + 'w'); // tropical variant (wetlands)
@@ -269,6 +302,8 @@
     const extra = [];
     if (id !== 15 && (water.river > 0.3 || water.lake)) extra.push(t(Tann > 18 ? 'fauna.riverWarm' : 'fauna.river'));
     if (c.around.dist <= 3) extra.push(t(Tann < 5 ? 'fauna.coastCold' : Tann > 20 ? 'fauna.coastWarm' : 'fauna.coast'));
+    const cur = currentAt(TM, x, y);
+    if (cur && cur.up > 0.35) extra.push(t('fauna.upwelling')); // cold rich water: fish and those who eat it
     if (extra.length) fauna += ', ' + extra.join(', ');
     return { flora, fauna };
   }
@@ -322,9 +357,10 @@
   // ---------- Drawing the panel ----------
   // 12 months: rain as bars, temperature as a line with its values
   function chart(c) {
-    const W = 360, H = 150, top = 22, bottom = 124, left = 6, colW = (W - left * 2) / 12;
+    // at sea there are no rain bars: a lower chart without the empty band
+    const W = 360, H = c.isSea ? 96 : 150, top = 22, bottom = H - 26, left = 6, colW = (W - left * 2) / 12;
     // temperature uses the full height, rain bars the lower 60 percent
-    const lo = Math.min(...c.T), hi = Math.max(...c.T), mid = (lo + hi) / 2, half = Math.max(12, (hi - lo) / 2 + 4);
+    const lo = Math.min(...c.T), hi = Math.max(...c.T), mid = (lo + hi) / 2, half = Math.max(c.isSea ? 6 : 12, (hi - lo) / 2 + 4);
     const tMin = mid - half, tMax = mid + half;
     const ty = (v) => bottom - (v - tMin) / (tMax - tMin) * (bottom - top);
     const pMax = Math.max(150, ...c.P);
