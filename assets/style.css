@@ -4319,3 +4319,57 @@ a.ws-chip:hover{ border-color: var(--frost); }
   .ws-canvas{ height: 64vh; }
   .ws-bar__state{ margin-left: 0; }
 }
+
+/* =====================================================
+   MAP GENERATOR: "ALGORITHMS" (map-algorithms.js)
+   ===================================================== */
+.map-page > .algos{ max-width: 948px; margin: 22px auto 0; }
+.algos{
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(8px);
+}
+.algos[hidden]{ display: none; }
+.algos__summary{
+  cursor: pointer; list-style: none;
+  padding: 14px 18px;
+  font-size: 17px; font-weight: 600; letter-spacing: .02em;
+  color: #d6b25c;
+}
+.algos__summary::-webkit-details-marker{ display: none; }
+.algos__summary::before{ content: "▸"; display: inline-block; width: 1.1em; transition: transform .15s ease; }
+.algos[open] > .algos__summary::before{ transform: rotate(90deg); }
+.algos__summary:hover{ color: #ecd08a; }
+.algos__body{ padding: 0 18px 18px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+.algos__intro{ margin: 0 0 6px; color: var(--ink); }
+.algos__order{ margin: 0 0 4px; font-size: 14px; color: var(--faint); }
+.alg{ margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07); }
+.alg__title{ margin: 0 0 6px; font-size: 16px; color: var(--ink); display: flex; align-items: baseline; gap: 10px; }
+.alg__num{
+  flex: none; width: 24px; height: 24px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  font-size: 13px; color: #0a0b16; background: #d6b25c;
+}
+.alg p{ margin: 8px 0; }
+.alg ul{ margin: 6px 0; padding-left: 20px; }
+.alg li{ margin: 4px 0; }
+.alg b{ color: var(--ink); }
+.alg-f{
+  margin: 10px 0; padding: 8px 12px;
+  border-left: 2px solid rgba(214,178,92,.6);
+  background: rgba(255,255,255,.03);
+  font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif;
+  font-size: 16px; color: var(--ink);
+  overflow-x: auto; white-space: nowrap;
+}
+.alg-svg{ display: block; width: 100%; max-width: 460px; height: auto; margin: 10px 0; }
+.alg-svg--small{ max-width: 380px; }
+.alg-t{ fill: rgba(233,231,255,.7); font-size: 11px; }
+.alg-t--gold{ fill: #d6b25c; }
+.alg-z{ fill: rgba(10,11,22,.85); font-size: 9.5px; font-weight: 600; }
+.alg-z{ font-size: 12px; }
+.alg-zlist{ margin: 4px 0 10px; padding-left: 22px; columns: 2; column-gap: 24px; font-size: 13px; }
+.alg-zlist li{ margin: 2px 0; break-inside: avoid; }
+.alg-zlist span{ display: inline-block; width: 14px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
+@media (max-width: 480px){ .alg-zlist{ columns: 1; } }

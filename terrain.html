@@ -10,7 +10,7 @@
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="nav.mapGen">Генератор карт · Thorntales</title>
-  <link rel="stylesheet" href="/assets/style.css?v=94" />
+  <link rel="stylesheet" href="/assets/style.css?v=96" />
 </head>
 <body data-page="mapGen">
   <main class="wrap map-page">
@@ -273,12 +273,17 @@
       <section class="legend" id="legend" aria-live="polite"></section>
     </div>
 
+    <details class="algos" id="algos">
+      <summary class="algos__summary" data-i18n="terrain.algos">Алгоритмы</summary>
+      <div class="algos__body"></div>
+    </details>
+
     <footer class="bottom">
       <small>© 2026</small>
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=63"></script>
+  <script src="/assets/i18n.js?v=64"></script>
   <script src="/assets/layout.js?v=7"></script>
   <script src="/assets/terrain-map.js?v=84"></script>
   <script src="/assets/map-legend.js?v=11"></script>
@@ -289,5 +294,6 @@
   <script src="/assets/terrain-page.js?v=20"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
+  <script src="/assets/map-algorithms.js?v=5"></script>
 </body>
 </html>
