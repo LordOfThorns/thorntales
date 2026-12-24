@@ -147,7 +147,7 @@
         zones: 'Таблица зон', moist: 'влажность →', temp: 'тепло →',
       },
       intro: 'Как генератор строит мир: от случайных чисел до природных зон. Всё считается в браузере за несколько секунд, готовых карт нет. Одно и то же зерно всегда даёт тот же мир, потому что все случайности берутся из генератора чисел, запущенного этим зерном.',
-      order: 'Порядок шагов: высоты → плиты и горы → эрозия → температура → ветер → течения → дожди → реки и озёра → природные зоны → рисунок.',
+      order: 'Порядок шагов: высоты → плиты и горы → эрозия → температура → ветер → течения → дожди → реки и озёра → природные зоны → рисунок → подробный вид при приближении.',
       s: [
         ['Шум: из чего сделаны формы', `
           <p>Почти всё на карте начинается с <b>шума</b>: в узлах сетки лежат случайные числа, а между узлами значения плавно перетекают. Один слой шума — это ровные холмы одного размера. Если сложить несколько слоёв, каждый вдвое мельче и вдвое слабее предыдущего, получатся и материки, и бухты, и камешки (это называется фрактальный шум, fBm):</p>
@@ -211,6 +211,16 @@
           <p>Сводка считается в момент клика из готовых данных карты. Индекс температуры переводится в °C по кусочной шкале. Месяцы: среднее за год + сезонное отклонение этой широты, умноженное на «континентальность» (у моря меньше, вглубь материка больше); на высоте ещё −6,5 °C на каждый километр. Годовые осадки раскладываются по месяцам по типу местности (экватор, муссон, средиземноморье, континент…). По этим 24 числам определяется климат по Кёппену. Оценка «для жизни» складывается из воды рядом, мягкости климата, плодородия, ровности места и вычитает холод, жару, болезни, мерзлоту и крутые склоны.</p>`],
         ['Как рисуется карта', `
           <p>Цвет каждой точки — цвет её зоны, чуть темнее с высотой. Поверх — отмывка рельефа: свет падает с северо-запада, и яркость склона = n · L, где n — нормаль поверхности из уклона высот, L — направление на свет. Море окрашено по глубине полосами, мелководье светлее только у берегов. Береговая линия обводится тёмным, реки тем шире, чем больше в них воды (∝ √A).</p>`],
+        ['Приближение: подробный вид', `
+          <p>Карта — это сетка, и при простом увеличении её клетки становятся квадратами. Поэтому при приближении (больше ~1,5 точки экрана на клетку) мир рисуется заново, мельче, и детали <b>придумываются</b>, а не хранятся. Всё считается от координат точки в мире и зерна, поэтому одно и то же место всегда выглядит одинаково, а общая картина не меняется.</p>
+          <ul>
+            <li><b>Высоты:</b> между клетками высота проводится гладкой кривой (бикубическая интерполяция), сверху ложатся более мелкие слои шума. Их сила зависит от крутизны склона: на равнине рельеф спокойный, в горах резкий, причём там шум «гребенчатый», он даёт острые гребни и ущелья:
+              ${F('h = h<sub>карты</sub> + d · A, &nbsp; A = 4 · (0,55 · уклон + 0,0006)')}</li>
+            <li><b>Реки:</b> реки карты рисуются чёткими линиями и прорезают вдоль себя долину глубиной 0,9·A. Чем ближе, тем больше видно мелких ручьёв: это тот же сток воды (шаг 9), только с порогом в 3–25 раз ниже. Их пути сглаживаются, чтобы не шли углами по сетке.</li>
+            <li><b>Вода:</b> берег проходит там, где подробная высота опускается ниже моря, поэтому появляются бухточки, мысы и островки. Видны и озёра, слишком маленькие для карты. На ровной влажной земле появляются озёра в несколько километров, и в холоде их гораздо больше: так выглядят старые ледниковые равнины, как в Финляндии или Канаде.</li>
+            <li><b>Зоны:</b> граница между зонами выбирается по доле каждой зоны среди четырёх ближайших клеток плюс шум, поэтому края рваные, без ступенек. Горные пояса (скалы, луга, снег) считаются заново по подробной высоте: вершины белеют, долины зеленеют.</li>
+          </ul>
+          <p>Рисуется квадратами по 256 точек на постоянной сетке, отдельной для каждого уровня приближения (2, 4, 8 и 16 точек на клетку). Сначала то, что видно, потом полоса вокруг окна. Готовые квадраты запоминаются, поэтому уже показанное место появляется сразу. Шкала в углу считает длину вдоль меридиана для мира размером с Землю (40 000 км по экватору).</p>`],
       ],
     },
 
@@ -223,7 +233,7 @@
         zones: 'Zone table', moist: 'moisture →', temp: 'warmth →',
       },
       intro: 'How the generator builds a world, from random numbers to natural zones. Everything is computed in the browser in a few seconds; there are no ready-made maps. The same seed always gives the same world, because every random choice comes from a number generator started with that seed.',
-      order: 'Order of the steps: heights → plates and mountains → erosion → temperature → wind → currents → rain → rivers and lakes → natural zones → drawing.',
+      order: 'Order of the steps: heights → plates and mountains → erosion → temperature → wind → currents → rain → rivers and lakes → natural zones → drawing → the detailed view when zoomed in.',
       s: [
         ['Noise: what the shapes are made of', `
           <p>Almost everything on the map starts with <b>noise</b>: random numbers sit at the nodes of a grid and values flow smoothly between them. One layer of noise is even hills of one size. Add several layers, each half the size and half the strength of the one before, and you get continents, bays and pebbles at once (fractal noise, fBm):</p>
@@ -287,6 +297,16 @@
           <p>The summary is computed when you click, from the data of the map. The temperature index is turned into °C on a piecewise scale. Months: the yearly mean + the seasonal swing of that latitude times "continentality" (smaller by the sea, larger inland); high up another −6.5 °C per kilometre. Yearly rain is spread over the months by the kind of place (equator, monsoon, Mediterranean, continent…). These 24 numbers give the Köppen climate. The living score adds water nearby, a mild climate, fertile soil and level ground, and takes off cold, heat, disease, permafrost and steep slopes.</p>`],
         ['How the map is drawn', `
           <p>Each point gets the colour of its zone, a little darker with height. On top goes hillshading: light comes from the north-west, and the brightness of a slope = n · L, where n is the surface normal from the height gradient and L the direction to the light. The sea is coloured by depth in bands, shallows are lighter only near coasts. The coastline is outlined in dark, and rivers are wider the more water they carry (∝ √A).</p>`],
+        ['Zooming in: the detailed view', `
+          <p>The map is a grid, and simply enlarging it turns its cells into squares. So when you zoom in (more than ~1.5 screen pixels per cell), the world is drawn again, finer, and the details are <b>invented</b>, not stored. Everything is computed from the point's world coordinates and the seed, so a place always looks the same, and the big picture never changes.</p>
+          <ul>
+            <li><b>Heights:</b> between cells the height follows a smooth curve (bicubic interpolation), with finer layers of noise on top. Their strength depends on the steepness: plains stay calm, mountains get rough, and there the noise is "ridged", giving sharp crests and gorges:
+              ${F('h = h<sub>map</sub> + d · A, &nbsp; A = 4 · (0.55 · slope + 0.0006)')}</li>
+            <li><b>Rivers:</b> the map's rivers are drawn as sharp lines and cut a valley 0.9·A deep along their course. The closer you get, the more small streams appear: the same drainage (step 9) with a threshold 3–25 times lower. Their courses are smoothed so they do not follow the grid at right angles.</li>
+            <li><b>Water:</b> the coast runs where the fine height drops below the sea, so coves, capes and islets appear. Lakes too small for the map show up. Wet flat land gets lakes a few km across, many more in the cold: this is what old glacier beds look like, as in Finland or Canada.</li>
+            <li><b>Zones:</b> the border between zones is chosen by the share of each zone among the four nearest cells plus noise, so edges are ragged, not stepped. Mountain belts (rock, meadows, snow) are worked out again from the fine heights: peaks turn white, valleys green.</li>
+          </ul>
+          <p>It is drawn in squares of 256 pixels on a fixed grid, one per zoom level (2, 4, 8 and 16 pixels per cell). The visible ones come first, then a ring around the window. Finished squares are kept, so a place you have already seen comes back at once. The scale bar in the corner measures along a meridian for an Earth-sized world (40,000 km round the equator).</p>`],
       ],
     },
 
@@ -299,7 +319,7 @@
         zones: 'Zonentabelle', moist: 'Feuchte →', temp: 'Wärme →',
       },
       intro: 'Wie der Generator eine Welt baut, von Zufallszahlen bis zu den Naturzonen. Alles wird in wenigen Sekunden im Browser berechnet, fertige Karten gibt es nicht. Derselbe Startwert ergibt immer dieselbe Welt, weil jeder Zufall aus einem Zahlengenerator kommt, der mit diesem Startwert gestartet wird.',
-      order: 'Reihenfolge: Höhen → Platten und Gebirge → Erosion → Temperatur → Wind → Strömungen → Regen → Flüsse und Seen → Naturzonen → Zeichnung.',
+      order: 'Reihenfolge: Höhen → Platten und Gebirge → Erosion → Temperatur → Wind → Strömungen → Regen → Flüsse und Seen → Naturzonen → Zeichnung → Detailansicht beim Hineinzoomen.',
       s: [
         ['Rauschen: woraus die Formen bestehen', `
           <p>Fast alles auf der Karte beginnt mit <b>Rauschen</b>: In den Knoten eines Gitters liegen Zufallszahlen, dazwischen gehen die Werte weich ineinander über. Eine Schicht Rauschen sind gleich große Hügel. Legt man mehrere Schichten übereinander, jede halb so groß und halb so stark wie die vorige, entstehen Kontinente, Buchten und Kiesel zugleich (fraktales Rauschen, fBm):</p>
@@ -363,6 +383,16 @@
           <p>Die Übersicht wird beim Klick aus den Daten der Karte berechnet. Der Temperaturindex wird über eine stückweise Skala in °C umgerechnet. Monate: Jahresmittel + jahreszeitliche Schwankung dieser Breite mal „Kontinentalität“ (am Meer kleiner, im Inland größer); in der Höhe zusätzlich −6,5 °C pro Kilometer. Der Jahresniederschlag wird nach der Art des Ortes auf die Monate verteilt (Äquator, Monsun, Mittelmeer, Kontinent…). Aus diesen 24 Zahlen folgt das Klima nach Köppen. Die Bewertung zum Leben zählt Wasser in der Nähe, mildes Klima, fruchtbaren Boden und ebenes Gelände und zieht Kälte, Hitze, Krankheiten, Dauerfrost und steile Hänge ab.</p>`],
         ['Wie die Karte gezeichnet wird', `
           <p>Jeder Punkt bekommt die Farbe seiner Zone, mit der Höhe etwas dunkler. Darüber liegt eine Reliefschattierung: Das Licht kommt aus Nordwest, und die Helligkeit eines Hangs = n · L, wobei n die Flächennormale aus dem Höhengefälle und L die Richtung zum Licht ist. Das Meer ist in Stufen nach Tiefe gefärbt, Flachwasser ist nur nahe der Küste heller. Die Küstenlinie ist dunkel umrandet, und Flüsse sind umso breiter, je mehr Wasser sie führen (∝ √A).</p>`],
+        ['Hineinzoomen: die Detailansicht', `
+          <p>Die Karte ist ein Raster, und beim bloßen Vergrößern werden ihre Zellen zu Quadraten. Darum wird die Welt beim Hineinzoomen (mehr als ~1,5 Bildschirmpunkte pro Zelle) feiner neu gezeichnet, und die Details werden <b>erfunden</b>, nicht gespeichert. Alles wird aus den Weltkoordinaten des Punktes und dem Startwert berechnet, darum sieht ein Ort immer gleich aus, und das Gesamtbild ändert sich nicht.</p>
+          <ul>
+            <li><b>Höhen:</b> Zwischen den Zellen folgt die Höhe einer glatten Kurve (bikubische Interpolation), darüber liegen feinere Rauschschichten. Ihre Stärke hängt von der Steilheit ab: Ebenen bleiben ruhig, Gebirge werden schroff, und dort ist das Rauschen „gratförmig“ und ergibt scharfe Kämme und Schluchten:
+              ${F('h = h<sub>Karte</sub> + d · A, &nbsp; A = 4 · (0,55 · Gefälle + 0,0006)')}</li>
+            <li><b>Flüsse:</b> Die Flüsse der Karte werden als scharfe Linien gezeichnet und schneiden entlang ihres Laufs ein Tal von 0,9·A Tiefe. Je näher man kommt, desto mehr kleine Bäche erscheinen: derselbe Abfluss (Schritt 9) mit einer 3- bis 25-mal niedrigeren Schwelle. Ihre Läufe werden geglättet, damit sie nicht rechtwinklig dem Raster folgen.</li>
+            <li><b>Wasser:</b> Die Küste verläuft dort, wo die feine Höhe unter das Meer sinkt, so entstehen Buchten, Kaps und Inselchen. Seen, die für die Karte zu klein sind, werden sichtbar. Flaches feuchtes Land bekommt Seen von einigen Kilometern, in der Kälte viel mehr: So sehen alte Gletscherbetten aus, wie in Finnland oder Kanada.</li>
+            <li><b>Zonen:</b> Die Grenze zwischen Zonen wird nach dem Anteil jeder Zone unter den vier nächsten Zellen plus Rauschen gewählt, darum sind die Ränder zerrissen, ohne Stufen. Gebirgsgürtel (Fels, Matten, Schnee) werden aus den feinen Höhen neu berechnet: Gipfel werden weiß, Täler grün.</li>
+          </ul>
+          <p>Gezeichnet wird in Quadraten von 256 Punkten auf einem festen Raster, eines je Zoomstufe (2, 4, 8 und 16 Punkte pro Zelle). Zuerst das Sichtbare, dann ein Ring um das Fenster. Fertige Quadrate werden behalten, darum erscheint ein schon gesehener Ort sofort. Der Maßstab in der Ecke misst entlang eines Meridians für eine erdgroße Welt (40 000 km am Äquator).</p>`],
       ],
     },
   };
