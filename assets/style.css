@@ -882,6 +882,15 @@ footer.wrap.bottom{
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 .map-resize:hover{ background-color: rgba(8, 10, 18, .8); }
+/* zoom buttons in the top-right corner of the map window (terrain-page.js) */
+.map-zoom{ position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
+.map-zoom[hidden]{ display: none; }
+.map-zoom button{
+  width: 32px; height: 32px; padding: 0; border-radius: 8px;
+  border: 1px solid rgba(214, 178, 92, .45); background: rgba(8, 10, 18, .72);
+  color: #d6b25c; font: 600 19px/1 inherit; cursor: pointer;
+}
+.map-zoom button:hover{ background: rgba(8, 10, 18, .9); color: #ecd08a; }
 /* the map window takes the whole width of a wide screen; the rest stays a readable column */
 .wrap.map-page{ max-width: 1680px; }
 .map-page > .crumbs, .map-page > .top, .map-page > .map-panel, .map-page > .bottom,

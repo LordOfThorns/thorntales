@@ -1998,11 +1998,13 @@ function sampleHeightNearest(h, n, u, v) {
     return p;
   }
 
+  let RIVER_PATHS = []; // smoothed river lines of the last map: [{x, y, f}] in map px
   function rasterizeRivers(h, acc, down, n, seaLevel, threshold, lake, openSea, seed) {
     const nh = h.length / n; // map height (n is the width)
     const N = n * nh;
     const px = nh / 768;
     const out = new Float32Array(N);
+    RIVER_PATHS = [];
     if (!down) return out;
 
     const isRiver = new Uint8Array(N);
@@ -2111,6 +2113,7 @@ function sampleHeightNearest(h, n, u, v) {
         return { x: p.x - ty * off, y: p.y + tx * off, f: p.f };
       });
 
+      RIVER_PATHS.push(bent); // the detailed view redraws them as sharp lines
       for (const shift of [-n, 0, n]) {
         for (let k = 1; k < bent.length; k++) {
           const a = bent[k - 1], b = bent[k];
@@ -2533,10 +2536,13 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
   // Rivers: traced as smooth meandering lines (see rasterizeRivers), 0..1 coverage
   const river = rasterizeRivers(h, acc, down, n, seaLevel, riverThreshold, lake, openSea, seed);
   window.TerrainMap.lastRiver = river; // for the point summary (map-point.js)
+  // for the detailed view (map-detail.js)
+  Object.assign(window.TerrainMap, { lastOpenSea: openSea, lastRiverPaths: RIVER_PATHS, lastSeed: seed });
 
   // Fewer zones: wetlands are not a group of their own; they take the colour of the zone
   // around them (grown in from the neighbours). The hover still names them.
   if (!MORE_ZONES && mode !== 'height') biomeIds = absorbWetlands(biomeIds, n, nh);
+  window.TerrainMap.lastDrawIds = biomeIds; // as coloured (map-detail.js)
 
   // Land mask and per-pixel base colour
   const land = new Float32Array(N);
@@ -2612,6 +2618,9 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
   // shallower than SEA_FAR_DEPTH; within the shelf width the real seabed shows.
   const landDist = distanceToLand(land, n, nh, Math.ceil(SEA_FAR_TO * px) + 1);
   const farDepth = (j) => SEA_FAR_DEPTH * smoothstep01(SEA_FAR_FROM * px, SEA_FAR_TO * px, landDist[j]);
+  const farArr = new Float32Array(N);
+  for (let i = 0; i < N; i++) farArr[i] = land[i] ? 0 : farDepth(i);
+  window.TerrainMap.lastFarDepth = farArr; // the open sea is never shallower (map-detail.js)
   const seaDepth = (j) => (land[j] ? 0 : Math.max(farDepth(j), clamp((seaLevel - hSea[j]) / (seaLevel + 1e-9), 0, 1)));
   const shelf = new Float32Array(N); // 1 where the water is shallow
   for (let i = 0; i < N; i++) {
@@ -3320,6 +3329,8 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
     seasonDelta, latSteps: LAT_STEPS, // for the point summary (map-point.js)
     _oceanSample: oceanSample, // for drawCurrents (outside this closure) and map-point.js
+    // for the detailed view of a zoomed-in window (map-detail.js)
+    _lib: { wfbm, biomeId, BIOME, zoneColors, ATLAS, reliefWash, SH_L, smoothstep01, SEA_FAR_DEPTH },
     // the colour a zone has on the map now (groups unless "more zones")
     zoneColor: (id) => zoneColors()[id],
     groups: ZONE_GROUPS,

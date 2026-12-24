@@ -389,20 +389,24 @@
     return `<svg class="mp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('point.chart'))}">${bars}${zero}<path d="${line}" class="mp-line"/>${dots}${labels}</svg>`;
   }
 
-  function render(TM, x, y) {
+  function render(TM, x, y, fx, fy) {
     const c = climate(TM, x, y);
     const i = y * TM.lastSize + x;
     const id = TM.lastBiomeIds[i];
     const salty = TM.lastSalty && TM.lastSalty[i];
+    // zoomed in: the detailed view (map-detail.js) has its own heights and mountain zones
+    const d = fx != null && window.MapDetail ? MapDetail.at(fx, fy) : null;
+    const dl = d && d.cls === 0 && !c.isSea && !c.isLake ? d : null;
     const name = c.isSea ? t('legend.sea') : c.isLake ? t(salty ? 'legend.saltLake' : 'legend.lake')
-      : TM.lastSaltFlat && TM.lastSaltFlat[i] ? t('legend.saltFlat') : t('biome.' + id);
+      : TM.lastSaltFlat && TM.lastSaltFlat[i] ? t('legend.saltFlat')
+      : t('biome.' + (dl ? dl.id : id));
     // a basin below the sea (its real depth is kept, the sums use a hollow just above it)
     const below = TM.lastBelowSea ? TM.lastBelowSea[i] : 0;
     const belowM = Math.max(10, Math.round(Math.min(450, below / TM.lastSeaLevel * 1500) / 10) * 10);
     const lon = (x / TM.lastSize) * 360 - 180;
     const coord = `${Math.abs(Math.round(c.latDeg))}° ${t(c.latDeg >= 0 ? 'point.N' : 'point.S')}, `
       + `${Math.abs(Math.round(lon))}° ${t(lon >= 0 ? 'point.E' : 'point.W')}`;
-    const alt = (TM.lastHeights[i] - TM.lastSeaLevel) / (1 - TM.lastSeaLevel);
+    const alt = dl ? dl.alt : (TM.lastHeights[i] - TM.lastSeaLevel) / (1 - TM.lastSeaLevel);
     const height = c.isSea
       ? t('point.depth', { m: Math.round(-alt * TM.lastSeaLevel / (1 - TM.lastSeaLevel) * 5000 / 10) * 10 })
       : below > 0 ? t('point.below', { m: belowM })
@@ -479,16 +483,17 @@
     const rect = canvas.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
     const n = TM.lastSize, nh = TM.lastHeight;
-    let x, y;
+    let x, y, fx = null, fy = null;
     if (TM.pick) {
       const p = TM.pick(cx, cy);
       if (!p) return null;
       x = p.x; y = p.y;
     } else if (TM.view) {
+      fx = TM.view.ox + cx / TM.view.scale; fy = TM.view.oy + cy / TM.view.scale;
       x = ((Math.floor(TM.view.ox + cx / TM.view.scale) % n) + n) % n;
       y = Math.floor(TM.view.oy + cy / TM.view.scale);
     } else return null;
-    return y >= 0 && y < nh ? { x, y } : null;
+    return y >= 0 && y < nh ? { x, y, fx, fy } : null;
   }
 
   // a click is a press and release without moving (moving drags the map)
@@ -505,7 +510,7 @@
     const p = mapPixel(e);
     if (!p) return;
     point = p;
-    try { render(window.TerrainMap, p.x, p.y); } catch (err) { console.error('point summary failed', err); return; }
+    try { render(window.TerrainMap, p.x, p.y, p.fx, p.fy); } catch (err) { console.error('point summary failed', err); return; }
     placeMarker();
   });
   addEventListener('terrain-view', placeMarker);
@@ -514,7 +519,7 @@
   // a new map, another language: the old summary no longer fits
   window.MapPoint = {
     reset: close,
-    refresh() { if (point && window.TerrainMap) render(window.TerrainMap, point.x, point.y); },
+    refresh() { if (point && window.TerrainMap) render(window.TerrainMap, point.x, point.y, point.fx, point.fy); },
   };
   if (window.I18n && I18n.onChange) I18n.onChange(() => window.MapPoint.refresh());
 })();

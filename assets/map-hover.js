@@ -64,6 +64,14 @@
     return color ? { color, label: t('biome.' + id), level: levelText(TM, i, false) } : null;
   }
 
+  // a land pixel of the detailed view
+  function detailZone(TM, d) {
+    const color = (TM.zoneColor && TM.zoneColor(d.id)) || TM.biomeColors[d.id];
+    let steps = 0;
+    for (const level of TM.atlas.layers) if (d.alt >= level) steps++;
+    return color ? { color, label: t('biome.' + d.id), level: tv('map.height', { n: steps + 1, total: TM.atlas.layers.length + 1 }) } : null;
+  }
+
   function show(e) {
     const mode = document.getElementById('mode');
     if (!toggle.checked || (mode && mode.value === 'wind')) return hide();
@@ -90,7 +98,9 @@
     }
     if (y < 0 || y >= nh) return hide();
 
-    const z = zoneAt(x, y);
+    // zoomed in: the detailed view (map-detail.js) has its own heights and mountain zones
+    const d = !TM.pick && window.MapDetail ? MapDetail.at(view.ox + cx / view.scale, view.oy + cy / view.scale) : null;
+    const z = d && d.cls === 0 ? detailZone(TM, d) : zoneAt(x, y);
     if (!z) return hide();
 
     tip.innerHTML = `<span class="map-tip__swatch" style="background:${rgb(z.color)}"></span>${escapeHtml(z.label)}`

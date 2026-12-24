@@ -10,7 +10,7 @@
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="nav.mapGen">Генератор карт · Thorntales</title>
-  <link rel="stylesheet" href="/assets/style.css?v=96" />
+  <link rel="stylesheet" href="/assets/style.css?v=97" />
 </head>
 <body data-page="mapGen">
   <main class="wrap map-page">
@@ -266,7 +266,7 @@
         <p class="map-hint" id="mapHint" data-i18n="terrain.dragHint">Мир круглый: карту можно тянуть влево и вправо, она не кончается. Окно растягивается за правый нижний угол.</p>
         <span class="map-tools__btns">
           <button class="btn btn--ghost" type="button" id="globeToggle" data-i18n="terrain.globe">Показать как глобус</button>
-          <button class="btn btn--ghost" type="button" id="zoomToggle" data-i18n="terrain.zoomOut">Уменьшить вид</button>
+          <button class="btn btn--ghost" type="button" id="zoomToggle" data-i18n="terrain.zoomOut">Весь мир</button>
         </span>
       </div>
       <section class="map-point" id="mapPoint" aria-live="polite" hidden></section>
@@ -283,15 +283,16 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=66"></script>
+  <script src="/assets/i18n.js?v=68"></script>
   <script src="/assets/layout.js?v=7"></script>
-  <script src="/assets/terrain-map.js?v=92"></script>
+  <script src="/assets/terrain-map.js?v=93"></script>
   <script src="/assets/map-legend.js?v=12"></script>
-  <script src="/assets/map-point.js?v=11"></script>
-  <script src="/assets/map-hover.js?v=11"></script>
+  <script src="/assets/map-point.js?v=12"></script>
+  <script src="/assets/map-hover.js?v=12"></script>
   <script src="/assets/planet-system.js?v=2"></script>
   <script src="/assets/map-sketch.js?v=3"></script>
-  <script src="/assets/terrain-page.js?v=20"></script>
+  <script src="/assets/map-detail.js?v=2"></script>
+  <script src="/assets/terrain-page.js?v=21"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
   <script src="/assets/map-algorithms.js?v=6"></script>

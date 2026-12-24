@@ -161,10 +161,13 @@
     const g = shown.getContext('2d');
     g.drawImage(work, 0, 0);
     const PS = window.PlanetSystem;
+    layerData = null; tintNow = null; detail = null; // the detailed view is drawn again
     if (TerrainMap.lastMode !== 'wind' && TerrainMap.lastMode !== 'currents' && TerrainMap.seasonLayer) {
       const layer = TerrainMap.seasonLayer(PS ? PS.season() : null);
       if (layer) g.drawImage(layer, 0, 0);
+      if (layer) layerData = layer.getContext('2d').getImageData(0, 0, layer.width, layer.height);
       const tint = PS && PS.tint();
+      tintNow = tint || null;
       if (tint) {
         g.globalCompositeOperation = 'multiply';
         g.globalAlpha = tint.k;
@@ -188,6 +191,7 @@
     const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     if (!base || !w || !h) return;
+    zoomBox.hidden = globe;
     if (globe) { drawGlobe(); return; }
     TerrainMap.pick = null;
     const n = base.width, nh = base.height;
@@ -203,9 +207,97 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base, -ox, -oy);
     if (n - ox < viewW) ctx.drawImage(base, n - ox, -oy); // the part past the seam
+    // the detailed view of the last still window, moved with the map while it is dragged
+    if (detail && detail.base === base && detail.scale === scale) {
+      const dw = detail.canvas.width / detail.Z, dh = detail.canvas.height / detail.Z;
+      for (const shift of [-n, 0, n]) {
+        const dx = detail.ox + shift - ox;
+        if (dx < viewW && dx + dw > 0) ctx.drawImage(detail.canvas, dx, detail.oy - oy, dw, dh);
+      }
+    }
     TerrainMap.view = { ox, oy, scale };
     dispatchEvent(new Event('terrain-view')); // map-point.js moves its marker
+    scheduleDetail();
   }
+
+  // ---------- Zoom and the detailed view (map-detail.js) ----------
+  // Closer than about one screen pixel per map pixel, the visible window is drawn again with
+  // finer details a moment after the map stops moving.
+  const SCALE_MAX = 12;     // css px per map pixel at the closest
+  const DETAIL_FROM = 1.6;  // device px per map pixel from which the window gets details
+  const DETAIL_PIXELS = 1.4e6; // the detailed image is at most this many pixels
+  let detail = null;        // { canvas, ox, oy, scale, Z, base }
+  let detailJob = null, detailTimer = 0;
+  let layerData = null, tintNow = null; // what compose() laid over the map
+
+  function scheduleDetail() {
+    clearTimeout(detailTimer);
+    if (detailJob) { detailJob.cancel = true; detailJob = null; }
+    const dpr = window.devicePixelRatio || 1;
+    const mode = TerrainMap.lastMode;
+    if (!window.MapDetail || globe || !base || mode === 'wind' || mode === 'currents') return;
+    if (scale * dpr < DETAIL_FROM) return;
+    if (detail && detail.base === base && detail.scale === scale && detail.ox === ox && detail.oy === oy
+      && detail.w === stage.clientWidth && detail.h === stage.clientHeight) return;
+    detailTimer = setTimeout(runDetail, 160);
+  }
+
+  async function runDetail() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    let r = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (w * h * r * r > DETAIL_PIXELS) r = Math.sqrt(DETAIL_PIXELS / (w * h));
+    const token = { cancel: false };
+    detailJob = token;
+    const job = { ox, oy, scale, base, w, h, Z: scale * r };
+    let cv = null;
+    try {
+      cv = await MapDetail.render({ ox, oy, Z: job.Z, W: Math.ceil(w * r), H: Math.ceil(h * r), layer: layerData, tint: tintNow, token });
+    } catch (err) {
+      console.error('detail failed', err);
+    }
+    if (token.cancel || !cv) return;
+    detailJob = null;
+    detail = { canvas: cv, ...job };
+    draw();
+  }
+
+  // zoom by factor f keeping the map point under (cx, cy) (css px in the window) in place
+  function zoomAt(f, cx, cy) {
+    if (!base || globe || busy) return;
+    const n = base.width;
+    const s = clampN(scale * f, stage.clientWidth / n, SCALE_MAX);
+    if (s === scale) return;
+    const X = ox + cx / scale, Y = oy + cy / scale;
+    scale = s;
+    ox = X - cx / scale;
+    oy = Y - cy / scale;
+    draw();
+  }
+  const zoomBox = document.createElement('div');
+  zoomBox.className = 'map-zoom';
+  zoomBox.hidden = true;
+  for (const [f, label, key] of [[2, '+', 'terrain.zoomPlus'], [0.5, '−', 'terrain.zoomMinus']]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    const name = window.I18n ? I18n.t(key) : key;
+    b.title = name;
+    b.setAttribute('aria-label', name);
+    b.addEventListener('click', () => zoomAt(f, stage.clientWidth / 2, stage.clientHeight / 2));
+    zoomBox.appendChild(b);
+  }
+  stage.appendChild(zoomBox);
+  // Ctrl + wheel (and the pinch of a touchpad) zooms; the plain wheel scrolls the page
+  canvas.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !base || globe) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - rect.left, e.clientY - rect.top);
+  }, { passive: false });
+  canvas.addEventListener('dblclick', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    zoomAt(e.shiftKey ? 0.5 : 2, e.clientX - rect.left, e.clientY - rect.top);
+  });
 
   // ---------- The globe ----------
   // "Show as a globe": the same map (with the time of year and the starlight) wrapped on a
@@ -455,6 +547,11 @@
   canvas.tabIndex = 0;
   const KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   canvas.addEventListener('keydown', (e) => {
+    if ((e.key === '+' || e.key === '=' || e.key === '-') && !globe) {
+      e.preventDefault();
+      zoomAt(e.key === '-' ? 0.5 : 2, stage.clientWidth / 2, stage.clientHeight / 2);
+      return;
+    }
     const k = KEYS[e.key];
     if (!base || !k) return;
     e.preventDefault();
