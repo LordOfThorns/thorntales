@@ -10,7 +10,7 @@
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="nav.mapGen">Генератор карт · Thorntales</title>
-  <link rel="stylesheet" href="/assets/style.css?v=84" />
+  <link rel="stylesheet" href="/assets/style.css?v=89" />
 </head>
 <body data-page="mapGen">
   <main class="wrap map-page">
@@ -83,11 +83,68 @@
         </label>
       </div>
 
+      <section class="sketch-box" id="sketchBox" aria-labelledby="skTitle">
+        <div class="planet-head">
+          <h2 class="planet-title" id="skTitle" data-i18n="sketch.title">Творческий режим</h2>
+          <label class="planet-check sketch-on"><input type="checkbox" id="skOn"> <span data-i18n="sketch.on">нарисовать свои моря, материки и озёра</span></label>
+        </div>
+        <div class="sketch-body" id="skBody" hidden>
+          <p class="sketch-hint" data-i18n="sketch.hint">Генератор построит карту по наброску с заданными настройками, а где пусто — решит сам.</p>
+          <div class="sketch-tools">
+            <span class="sketch-brushes" role="group" data-i18n-attr="aria-label:sketch.brushes">
+              <button class="btn btn--ghost sketch-brush is-on" type="button" data-brush="2"><i class="sketch-sw sketch-sw--land"></i><span data-i18n="sketch.land">Суша</span></button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="1"><i class="sketch-sw sketch-sw--sea"></i><span data-i18n="sketch.sea">Море</span></button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="3"><i class="sketch-sw sketch-sw--lake"></i><span data-i18n="sketch.lake">Озеро</span></button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="0"><i class="sketch-sw sketch-sw--free"></i><span data-i18n="sketch.erase">Ластик</span></button>
+              <span class="sketch-sep" aria-hidden="true"></span>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="up"><i class="sketch-sw sketch-sw--up"></i><span data-i18n="sketch.up">Выше</span></button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="down"><i class="sketch-sw sketch-sw--down"></i><span data-i18n="sketch.down">Ниже</span></button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-brush="flat"><i class="sketch-sw sketch-sw--flat"></i><span data-i18n="sketch.flat">Стереть высоты</span></button>
+            </span>
+          </div>
+          <div class="sketch-tools">
+            <span class="sketch-brushes" role="group" data-i18n-attr="aria-label:sketch.tool">
+              <button class="btn btn--ghost sketch-brush is-on" type="button" data-tool="brush" data-i18n="sketch.toolBrush">Кисть</button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-tool="fill" data-i18n="sketch.toolFill">Заливка</button>
+            </span>
+            <label class="sketch-size"><span data-i18n="sketch.size">Размер</span> <input class="map-slider" id="skSize" type="range" min="1" max="40" step="1" value="8"></label>
+            <label class="planet-check sketch-rough"><input type="checkbox" id="skRough"> <span data-i18n="sketch.rough">Неровный край</span></label>
+            <span class="sketch-acts">
+              <button class="btn btn--ghost" type="button" id="skUndo" data-i18n="sketch.undo">Отменить</button>
+              <button class="btn btn--ghost" type="button" id="skClear" data-i18n="sketch.clear">Очистить</button>
+              <button class="btn btn--ghost" type="button" id="skFromMap" data-i18n="sketch.fromMap">Взять с карты</button>
+            </span>
+          </div>
+          <div class="sketch-stage" id="skStage">
+            <canvas id="skUnder" aria-hidden="true"></canvas>
+            <canvas id="skCanvas" data-i18n-attr="aria-label:sketch.title"></canvas>
+            <span class="sketch-cursor" id="skCursor" hidden></span>
+          </div>
+          <div class="sketch-opts">
+            <label class="field map-field">
+              <span class="field__label"><span data-i18n="sketch.freedom">Свобода генератора</span> <output class="map-val" id="skFreedomOut"></output></span>
+              <input class="map-slider" id="skFreedom" type="range" min="0" max="100" step="1" value="30">
+              <span class="map-scale"><span data-i18n="sketch.freeExact">точно по линиям</span><span data-i18n="sketch.freeHint">только подсказка</span></span>
+            </label>
+            <span class="sketch-checks">
+              <label class="planet-check"><input type="checkbox" id="skOnly"> <span data-i18n="sketch.only">Только моё: где не нарисовано — море</span></label>
+              <label class="planet-check"><input type="checkbox" id="skShowMap" checked> <span data-i18n="sketch.showMap">Показывать карту под наброском</span></label>
+            </span>
+            <span class="sketch-acts">
+              <button class="btn btn--ghost" type="button" id="skSave" data-i18n="sketch.save">Сохранить в файл</button>
+              <button class="btn btn--ghost" type="button" id="skLoad" data-i18n="sketch.load">Открыть файл</button>
+              <input type="file" id="skFile" accept=".json,application/json" hidden>
+            </span>
+          </div>
+        </div>
+      </section>
+
       <section class="planet-box" id="planetBox" aria-labelledby="planetTitle">
         <div class="planet-head">
-          <h2 class="planet-title" id="planetTitle" data-i18n="planet.title">Планетная система</h2>
+          <h2 class="planet-title" id="planetTitle"><button class="planet-fold" type="button" id="planetFold" aria-expanded="false" aria-controls="planetBody"><span class="planet-fold__arrow" aria-hidden="true"></span><span data-i18n="planet.title">Планетная система</span></button></h2>
           <span class="planet-badge" data-i18n="planet.badge">прототип · in development</span>
         </div>
+        <div class="planet-body" id="planetBody" hidden>
         <div class="planet-grid">
           <div class="planet-orrery">
             <canvas id="orrery" aria-label="orrery"></canvas>
@@ -182,6 +239,7 @@
           </div>
         </div>
         <p class="planet-note" data-i18n="planet.note">* Это прототип, модуль в разработке (in development). Климат упрощённый: учтены свет звёзд, вытянутость орбиты, наклон оси, вращение, атмосфера и приливный захват. Время года показывает снег, лёд и сухие сезоны поверх карты, а сами природные зоны считаются по среднему за год. Гравитация и цвет растений под чужим солнцем пока не учитываются.</p>
+        </div>
       </section>
 
       <div class="map-panel__foot">
@@ -214,13 +272,14 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=49"></script>
+  <script src="/assets/i18n.js?v=54"></script>
   <script src="/assets/layout.js?v=7"></script>
-  <script src="/assets/terrain-map.js?v=54"></script>
+  <script src="/assets/terrain-map.js?v=62"></script>
   <script src="/assets/map-legend.js?v=8"></script>
   <script src="/assets/map-hover.js?v=9"></script>
   <script src="/assets/planet-system.js?v=2"></script>
-  <script src="/assets/terrain-page.js?v=11"></script>
+  <script src="/assets/map-sketch.js?v=3"></script>
+  <script src="/assets/terrain-page.js?v=16"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
 </body>

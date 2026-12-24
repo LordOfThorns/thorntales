@@ -713,6 +713,56 @@ footer.wrap.bottom{
 .map-gen{ justify-self: auto; padding: 10px 26px; font-size: 16px; }
 .map-gen:disabled{ cursor: progress; }
 
+/* Creative mode of the map generator: the sketch (map-sketch.js) */
+.sketch-box{ padding-top: 14px; margin-bottom: 14px; border-top: 1px solid rgba(255,255,255,.07); }
+.sketch-box .planet-head{ margin-bottom: 8px; }
+.sketch-on{ grid-column: auto; }
+.sketch-hint{ margin: 0 0 10px; font-size: 13px; color: var(--faint); }
+.sketch-tools, .sketch-opts{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.sketch-tools{ margin-bottom: 10px; }
+.sketch-opts{ margin-top: 12px; align-items: flex-start; }
+.sketch-opts .map-field{ flex: 1 1 220px; max-width: 340px; }
+.sketch-checks{ display: grid; gap: 8px; padding-top: 4px; }
+.sketch-brushes, .sketch-acts{ display: flex; flex-wrap: wrap; gap: 6px; }
+.sketch-brushes .btn, .sketch-acts .btn{ justify-self: auto; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; font-size: 14px; }
+.sketch-brush.is-on{ border-color: rgba(240, 214, 140, .85); color: #f3e2b0; background: rgba(214, 178, 92, .14); }
+.sketch-sw{ width: 13px; height: 13px; flex: none; border: 1px solid rgba(255,255,255,.35); }
+.sketch-sw--land{ background: rgb(178, 150, 92); }
+.sketch-sw--sea{ background: rgb(38, 86, 160); }
+.sketch-sw--lake{ background: rgb(126, 205, 238); }
+.sketch-sw--free{ background: repeating-linear-gradient(45deg, transparent 0 3px, rgba(255,255,255,.35) 3px 4px); }
+.sketch-sw--up{ background: linear-gradient(0deg, rgb(120, 104, 70), rgb(240, 226, 190)); }
+.sketch-sw--down{ background: linear-gradient(180deg, rgb(70, 80, 100), rgb(8, 12, 26)); }
+.sketch-sw--flat{ background: linear-gradient(90deg, rgb(240, 226, 190), rgb(8, 12, 26)); opacity: .6; }
+.sketch-sep{ width: 1px; align-self: stretch; margin: 2px 4px; background: rgba(214, 178, 92, .3); }
+.sketch-brush:disabled{ opacity: .4; cursor: not-allowed; }
+.sketch-rough{ grid-column: auto; }
+.sketch-cursor.is-fill{ width: 14px !important; height: 14px !important; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.sketch-size{ display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.sketch-size .map-slider{ width: 130px; margin: 0; }
+.sketch-stage{
+  position: relative; width: 100%; aspect-ratio: 2 / 1; overflow: hidden;
+  border: 1px solid rgba(214, 178, 92, .3);
+  background:
+    linear-gradient(rgba(214, 178, 92, .16), rgba(214, 178, 92, .16)) 0 50% / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, rgba(170, 215, 245, .05) 0 1px, transparent 1px 8.333%),
+    repeating-linear-gradient(0deg, rgba(170, 215, 245, .05) 0 1px, transparent 1px 16.666%),
+    #070c18;
+}
+.sketch-stage canvas{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#skUnder{ opacity: .45; filter: saturate(.7); }
+#skUnder[hidden]{ display: none; }
+#skCanvas{ cursor: none; touch-action: none; }
+.sketch-cursor{
+  position: absolute; z-index: 2; pointer-events: none; transform: translate(-50%, -50%);
+  border: 1px solid rgba(240, 214, 140, .95); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5);
+}
+.sketch-cursor[hidden]{ display: none; }
+@media (max-width: 520px){
+  .sketch-size .map-slider{ width: 100px; }
+  .sketch-brushes .btn, .sketch-acts .btn{ padding: 5px 9px; font-size: 13px; }
+}
+
 /* Planetary system (prototype): orrery + settings, inside the map panel */
 .planet-box{
   padding-top: 14px;
@@ -720,6 +770,18 @@ footer.wrap.bottom{
 }
 .planet-head{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 12px; }
 .planet-title{ margin: 0; font-size: 17px; font-weight: 600; letter-spacing: .02em; color: var(--text); }
+.planet-fold{
+  display: inline-flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer;
+}
+.planet-fold:hover{ color: #f3e2b0; }
+.planet-fold:focus-visible{ outline: 2px solid rgba(214, 178, 92, .6); outline-offset: 3px; }
+.planet-fold__arrow{
+  width: 7px; height: 7px; border-right: 2px solid #d6b25c; border-bottom: 2px solid #d6b25c;
+  transform: rotate(-45deg); transition: transform .15s ease;
+}
+.planet-fold[aria-expanded="true"] .planet-fold__arrow{ transform: rotate(45deg); }
+.planet-box:has(.planet-body[hidden]) .planet-head{ margin-bottom: 0; }
 .planet-badge{
   padding: 2px 9px;
   border: 1px solid rgba(214, 178, 92, .45);
@@ -847,6 +909,7 @@ footer.wrap.bottom{
 #map.is-dragging{ cursor: grabbing; }
 #map:focus-visible{ outline: 2px solid rgba(214, 178, 92, .6); outline-offset: 2px; }
 .map-hint{ margin: 8px 0 0; font-size: 13px; color: var(--faint); }
+
 
 /* пока карта рисуется: значок крутится CSS-трансформацией, она идёт и пока скрипт занят */
 .map-loading{

@@ -6,7 +6,8 @@
      TerrainMap.render({
        canvas, size, seed, seaLevel, riverThreshold,
        continentsMin, continentsMax,
-       plates, windDir
+       plates, windDir,
+       sketch   // creative mode, optional: { w, h, data, heights, freedom, onlyMine } (see sketchGrid)
      })
 */
 
@@ -1935,6 +1936,13 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
     for (let i = 0; i < N; i++) if (h[i] > seaLevel) landCells++;
     limitLakes(lake, hf, h, n, Math.round(LAKE_SHARE * landCells), seaLevel);
   }
+  // creative mode: drawn lakes and small drawn inland seas are always water
+  if (SKETCH) {
+    for (let i = 0; i < N; i++) {
+      if (openSea[i]) continue;
+      if (SKETCH.K[i] || (SKETCH.coreS[i] > 0.5 && h[i] <= seaLevel)) lake[i] = 1;
+    }
+  }
   const lakeSoft = blurred(lake, n, Math.max(1, Math.round(1 * px)));
   window.TerrainMap.lastLake = lake; // for the hover tooltip
 
@@ -2244,6 +2252,179 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 
   // -------------------- Public API --------------------
 
+
+  // -------------------- Creative mode: the reader's sketch --------------------
+  // opts.sketch = { w, h, data, heights, freedom, onlyMine }: a small grid (w x h, the world 2:1, wraps
+  // east-west) with 0 = free (the generator decides), 1 = sea, 2 = land, 3 = lake (land with
+  // a lake on it). The sketch is laid over the base heights once, before the land is shaped,
+  // so erosion and the coasts may still move the line a little (wanted: it looks natural).
+  //   freedom 0..1: how far the generator may move the drawn coasts (a wider soft edge,
+  //                 a stronger bend of the line, a weaker pull of the heights)
+  //   onlyMine:     what is not drawn is sea (no random continents)
+  // At the end only big losses are put back: a drawn isthmus cut by the sea, a drawn sea
+  // filled up. Drawn lakes are always water (outside the lake budget).
+  let SKETCH = null; // the sketch on the map grid for the current render, or null
+
+  function sketchGrid(sk, n, nh, seed) {
+    const W = sk.w | 0, H = sk.h | 0, data = sk.data;
+    if (!W || !H || !data || data.length !== W * H) return null;
+    const freedom = clamp(Number(sk.freedom) || 0, 0, 1);
+    const N = n * nh;
+    const L = new Float32Array(N), S = new Float32Array(N), K = new Float32Array(N);
+    const O = sk.onlyMine ? new Float32Array(N) : null; // the empty places under "only mine"
+    const cL = new Float32Array(N), cS = new Float32Array(N);
+    const code = (v) => (v === 0 && sk.onlyMine ? 1 : v);
+    // the drawn line is bent by a smooth noise, more with more freedom
+    const amp = 0.008 + 0.04 * freedom; // in v units
+    const bw = (n >> 2) + 1;
+    const bend = new Float32Array(bw * ((nh >> 2) + 1)), bend2 = new Float32Array(bend.length);
+    let any = false;
+    for (let y = 0; y < nh; y++) {
+      const v0 = y / (nh - 1);
+      for (let x = 0; x < n; x++) {
+        const u0 = x / n;
+        const i = y * n + x;
+        // straight sample (for the safeguard at the end)
+        const sx0 = wrapX(Math.floor(u0 * W), W), sy0 = clamp(Math.floor(v0 * H), 0, H - 1);
+        const c0 = code(data[sy0 * W + sx0]);
+        cL[i] = c0 >= 2 ? 1 : 0;
+        cS[i] = c0 === 1 ? 1 : 0;
+        // bent sample; the bend is smooth, so it is worked out once per 4 x 4 block
+        if ((x & 3) === 0 && (y & 3) === 0) {
+          const bu = (x + 2) / n, bv = Math.min(1, (y + 2) / (nh - 1));
+          bend[(y >> 2) * bw + (x >> 2)] = (wfbm(bu, bv, 5, seed + 4401, 3) - 0.5) * 2 * amp / ASPECT + (wfbm(bu, bv, 16, seed + 4403, 2) - 0.5) * amp * 0.8 / ASPECT;
+          bend2[(y >> 2) * bw + (x >> 2)] = (wfbm(bu, bv, 5, seed + 4402, 3) - 0.5) * 2 * amp + (wfbm(bu, bv, 16, seed + 4404, 2) - 0.5) * amp * 0.8;
+        }
+        const du = bend[(y >> 2) * bw + (x >> 2)];
+        const dv = bend2[(y >> 2) * bw + (x >> 2)];
+        const sx = wrapX(Math.floor((u0 + du) * W), W), sy = clamp(Math.floor((v0 + dv) * H), 0, H - 1);
+        const c = code(data[sy * W + sx]);
+        if (c) any = true;
+        L[i] = c >= 2 ? 1 : 0;
+        S[i] = c === 1 ? 1 : 0;
+        if (O && data[sy * W + sx] === 0) O[i] = 1;
+        K[i] = data[sy0 * W + sx0] === 3 ? 1 : 0; // lakes are not bent: they stay where drawn
+      }
+    }
+    // the reader's own heights (-1..1 on the sketch grid), smoothly stretched over the map
+    let Hm = null;
+    if (sk.heights && sk.heights.length === W * H) {
+      Hm = new Float32Array(N);
+      let raised = false;
+      for (let y = 0; y < nh; y++) {
+        const gy = clamp(y / (nh - 1) * H - 0.5, 0, H - 1);
+        const y0 = Math.floor(gy), y1 = Math.min(H - 1, y0 + 1), fy = gy - y0;
+        for (let x = 0; x < n; x++) {
+          const gx = x / n * W - 0.5;
+          const x0 = Math.floor(gx), fx = gx - x0;
+          const a = wrapX(x0, W), b = wrapX(x0 + 1, W);
+          const v = (sk.heights[y0 * W + a] * (1 - fx) + sk.heights[y0 * W + b] * fx) * (1 - fy)
+            + (sk.heights[y1 * W + a] * (1 - fx) + sk.heights[y1 * W + b] * fx) * fy;
+          Hm[y * n + x] = v;
+          if (v) raised = true;
+        }
+      }
+      if (raised) any = true; else Hm = null;
+    }
+    if (!any) return null;
+    const px = n / 1280;
+    const r = Math.max(2, Math.round((6 + 16 * freedom) * px)); // the soft edge: room for a ragged coast
+    const rc = Math.max(2, Math.round(6 * px));                 // core = the drawn shape shrunk a little
+    // thin strokes keep their strength (a blur alone would melt a narrow isthmus into the sea)
+    const bL = blurred(L, n, r), bS = blurred(S, n, r);
+    for (let i = 0; i < N; i++) { bL[i] = Math.max(bL[i], L[i] * 0.75); bS[i] = Math.max(bS[i], S[i] * 0.75); }
+    return { freedom, L: bL, S: bS, K, Hm, O: O ? blurred(O, n, r) : null, coreL: blurred(cL, n, rc), coreS: blurred(cS, n, rc) };
+  }
+
+  // pull the base heights towards the sketch (before shapeLand)
+  function applySketch(h, n, seed, seaLevel, g) {
+    const nh = h.length / n;
+    const k = 1 - 0.65 * g.freedom;
+    const jag = 0.7 + 0.8 * g.freedom; // how ragged the coast is: bays, capes, inlets
+    for (let y = 0; y < nh; y++) {
+      const v = y / (nh - 1);
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x;
+        if (g.L[i] <= 0 && g.S[i] <= 0) continue;
+        const u = x / n;
+        // near the drawn coast the line is roughened at three scales, like the coasts of
+        // the generated continents; the push fades out towards the inside of the shapes,
+        // so it never punches holes into the drawn land or sea
+        const fl = 1 - (2 * g.L[i] - 1) ** 2, fs = 1 - (2 * g.S[i] - 1) ** 2;
+        let off = 0;
+        if (fl > 0.01 || fs > 0.01) {
+          off = ((wfbm(u, v, 9, seed + 4420, 4) - 0.5) * 1.6 + (wfbm(u, v, 24, seed + 4421, 3) - 0.5) * 1.0
+            + (wfbm(u, v, 60, seed + 4422, 2) - 0.5) * 0.6) * jag;
+        }
+        const wl = smoothstep(clamp(g.L[i] + off * fl, 0, 1)) * k;
+        let ws = smoothstep(clamp(g.S[i] - off * fs, 0, 1)) * k;
+        // "only mine": the empty places are sea at full strength, whatever the freedom
+        if (g.O) ws = Math.max(ws, smoothstep(clamp(g.O[i] - off * fs, 0, 1)));
+        if (wl <= 0 && ws <= 0) continue;
+        const d = wfbm(u, v, 10, seed + 4410, 3); // ~0.25..0.75: the drawn land is not one flat height
+        const landT = Math.max(h[i], seaLevel + 0.03 + 0.3 * Math.max(0, d - 0.25));
+        const seaT = Math.min(h[i], seaLevel - 0.04 - 0.3 * Math.max(0, d - 0.25));
+        h[i] = clamp(h[i] + (landT - h[i]) * wl + (seaT - h[i]) * ws, 0, 1);
+      }
+    }
+  }
+
+  // the reader's own heights, added after the mountains and before erosion: raised ground in
+  // the sea becomes an island, lowered ground at the coast becomes sea, a lowered hollow inland
+  // a basin (a lake if it is deep and wet enough), raised land gets cold and snowy peaks
+  const USER_UP = 0.4, USER_DOWN = 0.3;
+  function applySketchHeights(h, n, seed, g) {
+    const nh = h.length / n;
+    for (let y = 0; y < nh; y++) {
+      const v = y / (nh - 1);
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x;
+        const hv = g.Hm[i];
+        if (!hv) continue;
+        // a little texture, so a raised patch is not one smooth dome
+        const tex = 0.7 + 0.6 * wfbm(x / n, v, 14, seed + 4430, 3);
+        h[i] = clamp(h[i] + hv * (hv > 0 ? USER_UP : USER_DOWN) * tex, 0, 1);
+      }
+    }
+  }
+
+  // after erosion: put back only what erosion and the coast shaping took from the core of
+  // the drawn shapes (a cut isthmus, a filled sea). What the sketch itself made ragged
+  // (land or sea already before erosion, see SKETCH.before) is left as it is.
+  function sketchSafeguard(h, n, seaLevel, g) {
+    if (g.freedom >= 0.85 || !g.before) return;
+    for (let i = 0; i < h.length; i++) {
+      if (g.coreL[i] > 0.97 && g.before[i] && h[i] <= seaLevel) h[i] = seaLevel + 0.004;
+      else if (g.coreS[i] > 0.97 && !g.before[i] && h[i] > seaLevel) h[i] = seaLevel - 0.01;
+    }
+  }
+
+  // drawn lakes: every patch becomes a hollow a little below its rim, so rivers run into it
+  function carveSketchLakes(h, n, seaLevel, g) {
+    const nh = h.length / n, N = h.length;
+    const seen = new Uint8Array(N);
+    const queue = new Int32Array(N);
+    for (let s = 0; s < N; s++) {
+      if (!g.K[s] || seen[s]) continue;
+      let qh = 0, qt = 0, rim = Infinity;
+      seen[s] = 1;
+      queue[qt++] = s;
+      while (qh < qt) {
+        const i = queue[qh++];
+        const x = i % n, y = (i / n) | 0;
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const j = nbr(x, y, dx, dy, n, nh);
+          if (j < 0) continue;
+          if (g.K[j]) { if (!seen[j]) { seen[j] = 1; queue[qt++] = j; } } else rim = Math.min(rim, h[j]);
+        }
+      }
+      const surface = Math.max(seaLevel + 0.003, (Number.isFinite(rim) ? rim : seaLevel + 0.02) - 0.004);
+      for (let k = 0; k < qt; k++) {
+        const i = queue[k];
+        h[i] = Math.max(seaLevel + 0.002, Math.min(h[i], surface - 0.002 - 0.003 * hash2i(i % n, (i / n) | 0, 77)));
+      }
+    }
+  }
   function render(opts) {
     const canvas = opts.canvas;
     if (!canvas) throw new Error('TerrainMap.render: canvas is required');
@@ -2279,6 +2460,9 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 
     // 1) Base height from continents
     let h = buildHeightmap(n, nh, seed, continentsMin, continentsMax);
+    // 1b) Creative mode: the reader's sketch of seas, lands and lakes
+    SKETCH = opts.sketch ? sketchGrid(opts.sketch, n, nh, seed) : null;
+    if (SKETCH) applySketch(h, n, seed, seaLevel, SKETCH);
 
     // 2) Land relief: lowlands, plateaus and hills instead of one dome per continent
     shapeLand(h, n, seed, seaLevel);
@@ -2300,22 +2484,34 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	}
 
     // 4) Erosion (light) after tectonics
+    if (SKETCH && SKETCH.O) { // "only mine": no volcanic chains or island arcs in the empty sea
+      for (let i = 0; i < h.length; i++) if (SKETCH.O[i] > 0.95 && h[i] > seaLevel) h[i] = seaLevel - 0.02;
+    }
+    if (SKETCH && SKETCH.Hm) applySketchHeights(h, n, seed, SKETCH); // the reader's own relief
+    if (SKETCH) { // land and sea as the sketch left them, for the safeguard after erosion
+      SKETCH.before = new Uint8Array(h.length);
+      for (let i = 0; i < h.length; i++) SKETCH.before[i] = h[i] > seaLevel ? 1 : 0;
+    }
     streamErodeHalf(h, n, seaLevel, STREAM_ERODE_PASSES, STREAM_ERODE_K);
     thermalErode(h, n, 7, 0.017);
     shapeCoasts(h, n, seed, seaLevel);
     // 4b) Inland basins below sea level (not joined to the ocean) were all drawn as lakes:
     // up to 8% of the land under water. They become ordinary hollows just above the sea,
     // so only the deepest and largest ones fill with water (the lake budget in drawMap).
+    if (SKETCH) sketchSafeguard(h, n, seaLevel, SKETCH);
     {
       const open = connectedToEdge(h, n, seaLevel);
       for (let i = 0; i < h.length; i++) {
-        if (h[i] <= seaLevel && !open[i]) {
+        // a small sea the reader drew inside a continent stays water (drawMap makes it a lake)
+        if (h[i] <= seaLevel && !open[i] && !(SKETCH && SKETCH.coreS[i] > 0.5)) {
           // the old shape squeezed to a gentle slope (exact flats make the water flow slow
           // to compute), high enough that rivers do not cut it below the sea
           h[i] = seaLevel + Math.max(0.006, 0.012 + (h[i] - seaLevel) * 0.25);
         }
       }
     }
+
+    if (SKETCH) carveSketchLakes(h, n, seaLevel, SKETCH);
 
     // 5) Climate (before hydrology: river flow depends on rain)
     const temp = computeTemperature(h, n, seaLevel, seed);

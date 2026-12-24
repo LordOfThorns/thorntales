@@ -6,6 +6,7 @@
      rivers    0 (few)..100 (many) -> riverThreshold 2000..200 (a lower threshold, more rivers)
      mountains 0..100 %            -> mountainsStrength 0..0.6
      deserts   0..100 %            -> desertStrength 0..1
+     creative mode (map-sketch.js)   -> sketch { w, h, data, heights, freedom, onlyMine } or null
 
    Drawing a map takes one to four seconds and blocks the page, so a spinner is shown
    first (two frames are let through so it is painted; it turns with a CSS transform, which
@@ -57,6 +58,7 @@
       plates: 18,
       windDir: 'W',
       planet: window.PlanetSystem ? PlanetSystem.planet() : null, // prototype (planet-system.js)
+      sketch: window.MapSketch ? MapSketch.get() : null, // creative mode (map-sketch.js)
     };
   }
 
@@ -83,6 +85,7 @@
         compose();
         draw();
         if (window.MapLegend) MapLegend.render(opts.mode);
+        if (window.MapSketch) MapSketch.mapDrawn(work);
       } catch (e) {
         console.error('map failed', e);
       }
@@ -120,7 +123,7 @@
   const shown = document.createElement('canvas');
   let ox = 0, oy = 0;   // map pixel shown at the top-left corner of the window
   let scale = 0;        // css px per map pixel; 0 = choose for the current layout
-  let zoomedOut = false;
+  let zoomedOut = true; // the whole world at first; "Zoom in" shows it closer
   let shownN = 0;       // width of the map now shown
 
   // Window size for the current mode (forgets a size the reader set by hand)
@@ -361,7 +364,7 @@
     globe = on;
     stage.classList.toggle('is-globe', on);
     if (globeBtn) {
-      globeBtn.dataset.i18n = on ? 'terrain.flat' : 'terrain.globe';
+      globeBtn.dataset.i18n = on ? 'terrain.flatMap' : 'terrain.globe';
       if (window.I18n) globeBtn.textContent = I18n.t(globeBtn.dataset.i18n);
     }
     const hint = $('mapHint');
@@ -461,7 +464,27 @@
     draw();
   });
 
+  // ---------- The planetary system folds away (folded at first; the choice is remembered) ----------
+  // Folded or not, its settings still go into the map.
+  const fold = $('planetFold'), foldBody = $('planetBody');
+  if (fold && foldBody) {
+    const FOLD_KEY = 'map-planet-open';
+    const setFold = (open) => {
+      foldBody.hidden = !open;
+      fold.setAttribute('aria-expanded', String(open));
+      try { localStorage.setItem(FOLD_KEY, open ? '1' : '0'); } catch (e) { /* private mode */ }
+      if (open) dispatchEvent(new Event('resize')); // the orrery measures itself again
+    };
+    let open = false;
+    try { open = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { open = false; }
+    foldBody.hidden = !open;
+    fold.setAttribute('aria-expanded', String(open));
+    fold.addEventListener('click', () => setFold(foldBody.hidden));
+  }
+
+  // No map is drawn on page load: drawing blocks the page for seconds, and the reader may want
+  // to change the settings or sketch first. The window stays empty until "Generate".
+
   showValues();
   layout();
-  generate();
 })();
