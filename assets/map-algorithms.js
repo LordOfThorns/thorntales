@@ -168,7 +168,7 @@
             <li><b>Осыпание:</b> если склон круче предельного угла, материал сползает вниз, пока склон не станет пологим.</li>
             <li><b>Берега:</b> полоса у моря сглаживается, в холодных широтах прорезаются фьорды, вдоль берега появляются песчаные косы.</li>
           </ul>
-          <p>Впадины внутри материков ниже уровня моря не становятся морем: их поднимают чуть выше него, и только самые глубокие и большие потом заполняются озёрами.</p>`],
+          <p>Впадины внутри материков ниже уровня моря не становятся морем: в расчётах климата они считаются сушей чуть выше моря, но их настоящая глубина запоминается. Будет ли в них озеро, решает водный баланс (шаг 9).</p>`],
         ['Температура', `
           <p>Температура хранится как число от 0 до 1. На Земле она почти прямо падает от экватора к полюсу:</p>
           ${F('T = 1 − широта − 0,65 · высота + шум')}
@@ -197,7 +197,10 @@
           {{d8}}
           <p>Сначала все замкнутые впадины заливаются до края (алгоритм «заливка с приоритетом»), чтобы вода из любой точки могла дойти до моря. Потом для каждой клетки выбирается, куда течёт вода: к самому низкому из восьми соседей, с небольшим «блужданием», чтобы реки изгибались. Затем клетки обходятся от высоких к низким, и вода накапливается:</p>
           ${F('A(клетка) = сток + Σ A(выше по течению) · сохранность')}
-          <p>Сток есть только там, где дождей больше, чем в пустыне; в сухих землях река теряет около 1% воды на каждый пиксель пути — большая река может пересечь пустыню, но родиться в ней не может. Река рисуется там, где A больше порога (ползунок «Реки»), короткие системы у берега выбрасываются. Ломаная линия сглаживается, а на равнинах получает меандры. Озёра — залитые впадины, достаточно глубокие и большие, не в пустыне и в пределах бюджета ~1,2% суши.</p>`],
+          <p>Сток есть только там, где дождей больше, чем в пустыне; в сухих землях река теряет около 1% воды на каждый пиксель пути — большая река может пересечь пустыню, но родиться в ней не может. Река рисуется там, где A больше порога (ползунок «Реки»), короткие системы у берега выбрасываются. Ломаная линия сглаживается, а на равнинах получает меандры.</p>
+          <p>Озёра считаются по <b>водному балансу</b>. Для каждой замкнутой котловины известен приток Q — вода, которую приносят реки и дожди на её склонах. Озеро поднимается от самого глубокого места, и с каждой залитой клеткой растут потери: испарение с воды минус дождь на неё, тем больше, чем теплее:</p>
+          ${F('Σ<sub>клетки озера</sub> (E − P) = Q, &nbsp; E = k · (T − 0,2)')}
+          <p>Уровень останавливается там, где потери сравнялись с притоком. Если вода дошла до края раньше, озеро пресное и переливается: дальше течёт река с остатком воды. Если нет — солёное озеро без стока (как Мёртвое море или Каспий), а там, где стояла бы вода при втрое большем притоке, остаётся солончак. Если воды совсем мало, котловина остаётся сухой (как Долина Смерти); сводка по точке покажет, насколько она ниже уровня моря. Озёра выше по течению забирают свою долю воды, поэтому расчёт повторяется три раза, этого хватает, чтобы всё устоялось.</p>`],
         ['Природные зоны', `
           {{zones}}
           <p>Каждая точка суши получает зону по двум числам: температуре T и влажности m = дождь + бонус гор (склон, поднятый над окрестностями, влажнее равнины вокруг). Таблица выше показывает границы при «Пустынях» 35%; ползунок сдвигает границы пустынь и степей вправо. Высоко в горах зоны идут поясами: луга, потом скалы, потом снег. Вдоль больших медленных рек появляются поймы и болота.</p>
@@ -241,7 +244,7 @@
             <li><b>Slides:</b> a slope steeper than the limit angle sheds material downhill until it is gentle.</li>
             <li><b>Coasts:</b> a band by the sea is smoothed, fjords are cut in cold latitudes, sand bars run along the shore.</li>
           </ul>
-          <p>Basins inside continents below sea level do not become sea: they are lifted just above it, and only the deepest and largest later fill as lakes.</p>`],
+          <p>Basins inside continents below sea level do not become sea: the climate sums treat them as land just above the sea, but their real depth is kept. Whether they hold a lake is decided by the water balance (step 9).</p>`],
         ['Temperature', `
           <p>Temperature is kept as a number from 0 to 1. On Earth it falls almost linearly from the equator to the pole:</p>
           ${F('T = 1 − latitude − 0.65 · height + noise')}
@@ -270,7 +273,10 @@
           {{d8}}
           <p>First every closed hollow is filled to its rim ("priority flood"), so water from any point can reach the sea. Then each cell chooses where its water goes: to the lowest of its eight neighbours, with a little "wandering" so rivers bend. Cells are then visited from high to low and water adds up:</p>
           ${F('A(cell) = runoff + Σ A(upstream) · kept')}
-          <p>There is runoff only where it rains more than in a desert; in dry land a river loses about 1% of its water per pixel — a big river can cross a desert but cannot be born in one. A river is drawn where A is above the threshold (the Rivers slider); short coastal systems are dropped. The jagged line is smoothed and gets meanders on flat ground. Lakes are filled hollows deep and large enough, not in a desert, within a budget of ~1.2% of the land.</p>`],
+          <p>There is runoff only where it rains more than in a desert; in dry land a river loses about 1% of its water per pixel — a big river can cross a desert but cannot be born in one. A river is drawn where A is above the threshold (the Rivers slider); short coastal systems are dropped. The jagged line is smoothed and gets meanders on flat ground.</p>
+          <p>Lakes come from the <b>water balance</b>. Each closed basin has an inflow Q: the water its rivers and the rain on its slopes bring. The lake rises from the deepest point, and every flooded cell adds a loss: evaporation from the water minus the rain on it, larger where it is warmer:</p>
+          ${F('Σ<sub>lake cells</sub> (E − P) = Q, &nbsp; E = k · (T − 0.2)')}
+          <p>The level stops where the loss equals the inflow. If the water reaches the rim first, the lake is fresh and spills: a river carries the rest on. If not, it is a salt lake with no outlet (like the Dead Sea or the Caspian), and where the water would stand with three times the inflow a salt flat is left. With very little water the basin stays dry (like Death Valley); the point summary shows how far below sea level it lies. Lakes upstream take their share of the water, so the sums are repeated three times, which is enough for everything to settle.</p>`],
         ['Natural zones', `
           {{zones}}
           <p>Every point of land gets a zone from two numbers: temperature T and moisture m = rain + a mountain bonus (a slope raised above its surroundings is wetter than the plain around it). The table above shows the borders with Deserts at 35%; the slider moves the desert and steppe borders to the right. High in the mountains zones form belts: meadows, then rock, then snow. Floodplains and wetlands appear along big slow rivers.</p>
@@ -314,7 +320,7 @@
             <li><b>Rutschungen:</b> Ein Hang, steiler als der Grenzwinkel, gibt Material nach unten ab, bis er flach genug ist.</li>
             <li><b>Küsten:</b> Ein Streifen am Meer wird geglättet, in kalten Breiten werden Fjorde eingeschnitten, entlang der Küste laufen Sandbänke.</li>
           </ul>
-          <p>Senken im Inneren der Kontinente unter dem Meeresspiegel werden nicht zum Meer: Sie werden knapp darüber gehoben, und nur die tiefsten und größten füllen sich später als Seen.</p>`],
+          <p>Senken im Inneren der Kontinente unter dem Meeresspiegel werden nicht zum Meer: Für die Klimarechnung gelten sie als Land knapp über dem Meer, ihre echte Tiefe wird aber gemerkt. Ob sie einen See tragen, entscheidet die Wasserbilanz (Schritt 9).</p>`],
         ['Temperatur', `
           <p>Die Temperatur wird als Zahl von 0 bis 1 gespeichert. Auf der Erde fällt sie fast linear vom Äquator zum Pol:</p>
           ${F('T = 1 − Breite − 0,65 · Höhe + Rauschen')}
@@ -343,7 +349,10 @@
           {{d8}}
           <p>Zuerst wird jede geschlossene Senke bis zum Rand gefüllt („Priority Flood“), damit Wasser von jedem Punkt das Meer erreichen kann. Dann wählt jede Zelle, wohin ihr Wasser fließt: zum tiefsten ihrer acht Nachbarn, mit etwas „Wandern“, damit Flüsse sich biegen. Danach werden die Zellen von hoch nach tief besucht, und das Wasser summiert sich:</p>
           ${F('A(Zelle) = Abfluss + Σ A(flussaufwärts) · erhalten')}
-          <p>Abfluss gibt es nur, wo es mehr regnet als in einer Wüste; in trockenem Land verliert ein Fluss etwa 1 % seines Wassers pro Pixel — ein großer Fluss kann eine Wüste durchqueren, aber nicht in ihr entspringen. Ein Fluss wird gezeichnet, wo A über der Schwelle liegt (Regler „Flüsse“); kurze Küstensysteme fallen weg. Die zackige Linie wird geglättet und bekommt im Flachland Mäander. Seen sind gefüllte Senken, tief und groß genug, nicht in der Wüste, im Rahmen von ~1,2 % der Landfläche.</p>`],
+          <p>Abfluss gibt es nur, wo es mehr regnet als in einer Wüste; in trockenem Land verliert ein Fluss etwa 1 % seines Wassers pro Pixel — ein großer Fluss kann eine Wüste durchqueren, aber nicht in ihr entspringen. Ein Fluss wird gezeichnet, wo A über der Schwelle liegt (Regler „Flüsse“); kurze Küstensysteme fallen weg. Die zackige Linie wird geglättet und bekommt im Flachland Mäander.</p>
+          <p>Seen entstehen aus der <b>Wasserbilanz</b>. Jedes geschlossene Becken hat einen Zufluss Q: das Wasser, das seine Flüsse und der Regen auf seinen Hängen bringen. Der See steigt vom tiefsten Punkt an, und jede überflutete Zelle bringt einen Verlust: Verdunstung vom Wasser minus Regen darauf, umso größer, je wärmer es ist:</p>
+          ${F('Σ<sub>Seezellen</sub> (E − P) = Q, &nbsp; E = k · (T − 0,2)')}
+          <p>Der Spiegel bleibt dort stehen, wo der Verlust dem Zufluss gleicht. Erreicht das Wasser vorher den Rand, ist der See süß und läuft über: Ein Fluss trägt den Rest weiter. Wenn nicht, ist es ein Salzsee ohne Abfluss (wie das Tote Meer oder das Kaspische Meer), und wo das Wasser bei dreifachem Zufluss stünde, bleibt eine Salzpfanne. Bei sehr wenig Wasser bleibt das Becken trocken (wie das Death Valley); die Punktübersicht zeigt, wie tief es unter dem Meeresspiegel liegt. Seen weiter oben nehmen ihren Teil des Wassers, deshalb wird dreimal gerechnet, das reicht, damit sich alles einpendelt.</p>`],
         ['Naturzonen', `
           {{zones}}
           <p>Jeder Landpunkt bekommt seine Zone aus zwei Zahlen: Temperatur T und Feuchte m = Regen + Gebirgsbonus (ein Hang, der über seine Umgebung ragt, ist feuchter als die Ebene ringsum). Die Tabelle zeigt die Grenzen bei „Wüsten“ 35 %; der Regler schiebt die Grenzen von Wüste und Steppe nach rechts. Hoch im Gebirge bilden die Zonen Stufen: Matten, dann Fels, dann Schnee. An großen langsamen Flüssen entstehen Auen und Sümpfe.</p>

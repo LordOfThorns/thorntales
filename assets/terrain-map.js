@@ -1956,6 +1956,8 @@ function sampleHeightNearest(h, n, u, v) {
     shore: [226, 232, 190],        // pale edge on the land side
     river: [70, 128, 182],         // bluer and brighter than the sea: reads on forests
     lake: [78, 128, 156],          // like the shelf, a bit deeper
+    saltLake: [104, 150, 150],     // closed salty lakes: greyer, a little green
+    saltFlat: [222, 214, 192],     // dry salt flats
   };
   const reliefWash = (alt) => ATLAS.reliefMax * Math.pow(alt, 0.85);
 
@@ -1964,10 +1966,6 @@ function sampleHeightNearest(h, n, u, v) {
   const SHORE_SHALLOW_DEPTH = 0.06; // pale shore on land only next to water this shallow
 
   const LAKE_MIN_DEPTH = 0.006; // filled depth (height units) to count as a lake
-  // Lakes are rare on Earth (about 2% of land, mostly in glacial or rift country), so
-  // only the deepest, largest basins are kept until this share of the land is water
-  const LAKE_SHARE = 0.012;
-  const LAKE_MIN_RAIN = 0.3;    // drier basins stay dry
   const LAKE_MIN_AREA = 30;     // pixels at size 768 (scaled with map area); smaller ones are noise
 
   // -------------------- Meandering rivers --------------------
@@ -2163,39 +2161,155 @@ function sampleHeightNearest(h, n, u, v) {
   }
 
   // Remove connected regions (8-neighbour) smaller than minArea from a 0/1 mask
-  // Keep the lakes that matter: regions are ranked by depth x size and kept until their
-  // total area reaches `budget` cells; shallow puddles in every hollow are dropped
-  function limitLakes(mask, hf, h, n, budget, seaLevel) {
-    const nh = mask.length / n;
-    const seen = new Uint8Array(mask.length);
-    const stack = new Int32Array(mask.length);
-    const regions = [];
-    for (let s = 0; s < mask.length; s++) {
-      if (!mask[s] || seen[s]) continue;
+  // -------------------- Lakes by water balance --------------------
+  // Every closed hollow of the land (a basin of the filled surface, fillDepressions) gets
+  // the water that runs into it: the runoff of its own cells plus what rivers bring from
+  // upstream. A lake loses water by evaporation from its surface, more in a warm climate.
+  // The lake rises from the deepest point until evaporation from its surface equals the
+  // inflow. If it reaches the rim before that, it is full and spills: a river carries the
+  // rest on (a fresh lake with an outflow). If not, it is a closed, salty lake (the Dead
+  // Sea, the Caspian), and a basin with too little water is a dry hollow (Death Valley);
+  // where the lake of wetter years would stand, a salt flat is left. Basins downstream get
+  // what upstream lakes pass on, so the sums are repeated a few times (it settles fast).
+  const LAKE_EVAP = 7;          // evaporation from a lake cell per unit of warmth (runoff units)
+  const LAKE_EVAP_T0 = 0.2;     // below this temperature index lakes hardly evaporate
+  const LAKE_RAIN = 4;          // rain falling on a lake cell, per unit of the rain index (same units)
+  const SALT_FLAT_X = 3;        // a salt flat: what a closed lake would cover with this much more water
+  const SALT_FLAT_RAIN = 0.3;   // ... only in a dry climate (wetter ground is a marsh or meadow)
+  const BASIN_EPS = 3e-4;       // filled deeper than this = inside a basin (less: the fill jitter)
+  const BALANCE_PASSES = 3;
+
+  // net loss of a lake cell: evaporation minus the rain on it; the cell no longer gives
+  // its land runoff (that was counted in the inflow), so it is added back
+  const lakeLoss = (t, r, ro) => LAKE_EVAP * Math.max(0.02, t - LAKE_EVAP_T0) - LAKE_RAIN * r + ro;
+
+  // flow accumulation along any set of flow directions (a forest): cells are taken in
+  // topological order (a cell after everything that drains into it)
+  function accumulateTopo(down, runoff, keep) {
+    const N = down.length;
+    const acc = Float32Array.from(runoff);
+    const indeg = new Int32Array(N);
+    for (let i = 0; i < N; i++) if (down[i] >= 0) indeg[down[i]]++;
+    const queue = new Int32Array(N);
+    let qh = 0, qt = 0;
+    for (let i = 0; i < N; i++) if (indeg[i] === 0) queue[qt++] = i;
+    while (qh < qt) {
+      const i = queue[qh++];
+      const d = down[i];
+      if (d < 0) continue;
+      acc[d] += acc[i] * keep[i];
+      if (--indeg[d] === 0) queue[qt++] = d;
+    }
+    return acc;
+  }
+
+  function balanceLakes(h, hf, n, seaLevel, temp, rain, runoff, keep, down, acc0) {
+    const nh = h.length / n, N = n * nh, px = nh / 768;
+    const open = connectedToEdge(h, n, seaLevel);
+    const minLake = Math.round(LAKE_MIN_AREA * px * px);
+    // lakes rise over a slightly smoothed surface: shores follow the valley, not pixel noise
+    const hs = blurred(h, n, Math.max(2, Math.round(4 * px)));
+
+    // basins: connected filled cells (8 neighbours) deep enough somewhere
+    const lab = new Int32Array(N).fill(-1);
+    const basins = [];
+    const stack = new Int32Array(N);
+    for (let s = 0; s < N; s++) {
+      if (lab[s] !== -1 || open[s] || hf[s] - h[s] <= BASIN_EPS) continue;
       const cells = [];
       let deepest = 0, top = 0;
-      stack[top++] = s;
-      seen[s] = 1;
+      lab[s] = -2; stack[top++] = s;
       while (top > 0) {
         const i = stack[--top];
         cells.push(i);
-        deepest = Math.max(deepest, hf[i] - h[i], seaLevel - h[i]);
+        deepest = Math.max(deepest, hf[i] - h[i]);
         const x = i % n, y = (i / n) | 0;
         for (let k = 0; k < 8; k++) {
           const j = nbr(x, y, N8[k][0], N8[k][1], n, nh);
-          if (j >= 0 && mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+          if (j >= 0 && lab[j] === -1 && !open[j] && hf[j] - h[j] > BASIN_EPS) { lab[j] = -2; stack[top++] = j; }
         }
       }
-      regions.push({ cells, score: deepest * Math.sqrt(cells.length) });
+      if (deepest < LAKE_MIN_DEPTH || cells.length < minLake) { for (const i of cells) lab[i] = -3; continue; }
+      const b = basins.length;
+      for (const i of cells) lab[i] = b;
+      cells.sort((a, c) => hs[a] - hs[c]); // from the deepest point up
+      const ecum = new Float64Array(cells.length);
+      let e = 0;
+      for (let k = 0; k < cells.length; k++) { const c = cells[k]; e += lakeLoss(temp[c], rain[c], runoff[c]); ecum[k] = e; }
+      basins.push({ cells, ecum, inflow: 0, wet: 0, full: false });
     }
-    regions.sort((a, b) => b.score - a.score);
-    let total = 0;
-    for (const r of regions) {
-      // the first (deepest, largest) lake may go somewhat over the budget, a giant may not
-      const limit = total === 0 ? budget * 2.5 : budget;
-      if (total + r.cells.length > limit) { for (const i of r.cells) mask[i] = 0; continue; }
-      total += r.cells.length;
+    for (let i = 0; i < N; i++) if (lab[i] < -1) lab[i] = -1;
+
+    let acc = acc0, down2 = down, keep2 = keep;
+    for (let pass = 0; pass < BALANCE_PASSES; pass++) {
+      // inflow: runoff inside + water brought in from outside
+      for (const B of basins) B.inflow = 0;
+      for (let u = 0; u < N; u++) {
+        const lu = lab[u];
+        if (lu >= 0) basins[lu].inflow += runoff[u];
+        const d = down2[u];
+        if (d >= 0 && lab[d] >= 0 && lab[d] !== lu) basins[lab[d]].inflow += acc[u] * keep2[u];
+      }
+      // how far each lake rises
+      for (const B of basins) {
+        const { ecum, inflow } = B;
+        // the lake rises level by level and stops at the first level whose total loss is
+        // more than the inflow (in a wet climate the loss may even be negative)
+        let lo = 0;
+        while (lo < ecum.length && ecum[lo] <= inflow) lo++;
+        // a flat floor floods all at once (cells of the same height are not split)
+        while (lo > 0 && lo < ecum.length && hs[B.cells[lo]] <= hs[B.cells[lo - 1]] + 1e-9) lo++;
+        B.wet = lo;
+        B.full = lo === ecum.length;
+      }
+      // new flow: full lakes pass on what they do not evaporate; in closed basins water
+      // runs down the real slopes to the lake (or to the bottom of a dry hollow) and stays
+      down2 = Int32Array.from(down);
+      keep2 = Float32Array.from(keep);
+      for (let b = 0; b < basins.length; b++) {
+        const B = basins[b];
+        if (B.full) {
+          const share = B.inflow > 0 ? Math.max(0, 1 - B.ecum[B.ecum.length - 1] / B.inflow) : 0;
+          for (const i of B.cells) if (down[i] >= 0 && lab[down[i]] !== b) keep2[i] *= share;
+          continue;
+        }
+        for (let k = 0; k < B.cells.length; k++) {
+          const i = B.cells[k];
+          if (k < B.wet) { down2[i] = -1; continue; }
+          const x = i % n, y = (i / n) | 0;
+          let best = -1, bestS = 0;
+          for (let q = 0; q < 8; q++) {
+            const j = nbr(x, y, N8[q][0], N8[q][1], n, nh);
+            if (j < 0 || lab[j] !== b || h[j] >= h[i]) continue;
+            const s = (h[i] - h[j]) / N8_DIST[q];
+            if (s > bestS) { bestS = s; best = j; }
+          }
+          down2[i] = best;
+        }
+      }
+      acc = accumulateTopo(down2, runoff, keep2);
     }
+
+    // masks: lake water (fresh lakes spill, closed ones are salty) and salt flats
+    const lake = new Float32Array(N), salty = new Uint8Array(N), saltFlat = new Uint8Array(N);
+    let lakeCells = 0, saltCells = 0, closed = 0;
+    for (const B of basins) {
+      const wet = B.wet >= minLake || B.full ? B.wet : 0;
+      for (let k = 0; k < wet; k++) { lake[B.cells[k]] = 1; if (!B.full) salty[B.cells[k]] = 1; }
+      lakeCells += wet;
+      if (B.full || B.inflow <= 0) continue;
+      closed++;
+      // the lake of wet years: where SALT_FLAT_X times the inflow would reach
+      let k = wet;
+      for (; k < B.cells.length && B.ecum[k] <= B.inflow * SALT_FLAT_X; k++) {
+        if (rain[B.cells[k]] < SALT_FLAT_RAIN) { saltFlat[B.cells[k]] = 1; saltCells++; }
+      }
+    }
+    // smooth the ragged edge (a majority over a small disc), never over lake water
+    const soft = blurred(saltFlat, n, Math.max(2, Math.round(3 * px)));
+    for (let i = 0; i < N; i++) saltFlat[i] = soft[i] > 0.5 && !lake[i] && lab[i] >= 0 ? 1 : 0;
+    dropSmallRegions(saltFlat, n, Math.max(4, Math.round(6 * px * px)));
+    return { lake, salty, saltFlat, acc, down: down2, stats: { basins: basins.length, closed, lakeCells, saltCells } };
   }
 
   // Transition belts between zones. On Earth a desert does not meet a dense forest:
@@ -2388,7 +2502,7 @@ function sampleHeightNearest(h, n, u, v) {
     return out;
   }
 
-function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, hf, seed, down) {
+function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode, desertStrength, lakes, seed, down) {
   const nh = h.length / n; // map height (n is the width)
   const img = ctx.createImageData(n, nh);
   const data = img.data;
@@ -2400,24 +2514,12 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
   // colours and a shelf glow inside lakes).
   const openSea = connectedToEdge(h, n, seaLevel);
 
-  // Lakes: filled depressions that are deep enough and not in dry climates
-  // (in deserts they stay dry basins), plus every inland basin below sea level
-  const lake = new Float32Array(N);
-  if (hf) {
-    for (let i = 0; i < N; i++) {
-      if (h[i] <= seaLevel) continue;
-      const depth = hf[i] - h[i];
-      if (depth > LAKE_MIN_DEPTH && rain[i] > LAKE_MIN_RAIN) lake[i] = 1;
-    }
-    dropSmallRegions(lake, n, Math.round(LAKE_MIN_AREA * px * px));
-  }
-  // inland water below sea level joins the other lake candidates (the budget decides)
+  // Lakes from the water balance (balanceLakes, worked out in render)
+  const lake = lakes ? Float32Array.from(lakes.lake) : new Float32Array(N);
+  const salty = lakes ? lakes.salty : new Uint8Array(N);
+  const saltFlat = lakes ? lakes.saltFlat : new Uint8Array(N);
+  // inland water below sea level (only small seas drawn in the creative mode are left)
   for (let i = 0; i < N; i++) if (h[i] <= seaLevel && !openSea[i]) lake[i] = 1;
-  if (hf) {
-    let landCells = 0;
-    for (let i = 0; i < N; i++) if (h[i] > seaLevel) landCells++;
-    limitLakes(lake, hf, h, n, Math.round(LAKE_SHARE * landCells), seaLevel);
-  }
   // creative mode: drawn lakes and small drawn inland seas are always water
   if (SKETCH) {
     for (let i = 0; i < N; i++) {
@@ -2425,7 +2527,8 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
       if (SKETCH.K[i] || (SKETCH.coreS[i] > 0.5 && h[i] <= seaLevel)) lake[i] = 1;
     }
   }
-  window.TerrainMap.lastLake = lake; // for the hover tooltip
+  window.TerrainMap.lastLake = lake; // for the hover tooltip and the point summary
+  window.TerrainMap.lastSalty = salty; window.TerrainMap.lastSaltFlat = saltFlat;
 
   // Rivers: traced as smooth meandering lines (see rasterizeRivers), 0..1 coverage
   const river = rasterizeRivers(h, acc, down, n, seaLevel, riverThreshold, lake, openSea, seed);
@@ -2560,6 +2663,12 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
         const shoreK = (1 - smoothstep01(0.55, 0.95, nearWater[i])) * 0.4 * clamp(nearShelf[i] * 2.5, 0, 1);
         r = lerp(r, ATLAS.shore[0], shoreK); g = lerp(g, ATLAS.shore[1], shoreK); b = lerp(b, ATLAS.shore[2], shoreK);
 
+        // Salt flats: pale, a little uneven
+        if (saltFlat[i] && !lake[i]) {
+          const a = 0.55 + 0.4 * wfbm((i % n) / n, ((i / n) | 0) / nh, 90, seed + 7717, 2);
+          r = lerp(r, ATLAS.saltFlat[0], a); g = lerp(g, ATLAS.saltFlat[1], a); b = lerp(b, ATLAS.saltFlat[2], a);
+        }
+
         // Rivers
         const rv = river[i] * 0.95 * (1 - lake[i]);
         if (rv > 0) {
@@ -2567,7 +2676,7 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
         }
 
         // Lakes: crisp edge, like the sea
-        if (lake[i]) { r = ATLAS.lake[0]; g = ATLAS.lake[1]; b = ATLAS.lake[2]; }
+        if (lake[i]) { const c = salty[i] ? ATLAS.saltLake : ATLAS.lake; r = c[0]; g = c[1]; b = c[2]; }
 
         // Coastline: a thin dark line on the land side (lighter around lakes)
         if (coast[i]) {
@@ -3081,10 +3190,12 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     streamErodeHalf(h, n, seaLevel, STREAM_ERODE_PASSES, STREAM_ERODE_K);
     thermalErode(h, n, 7, 0.017);
     shapeCoasts(h, n, seed, seaLevel);
-    // 4b) Inland basins below sea level (not joined to the ocean) were all drawn as lakes:
-    // up to 8% of the land under water. They become ordinary hollows just above the sea,
-    // so only the deepest and largest ones fill with water (the lake budget in drawMap).
+    // 4b) Inland basins below sea level (not joined to the ocean) would all count as sea
+    // in the climate and the zones. They become hollows just above the sea for all the
+    // sums; the water balance (balanceLakes) decides whether they hold a lake, and their
+    // real depth below the sea is kept for the point summary (a dry one = a Death Valley).
     if (SKETCH) sketchSafeguard(h, n, seaLevel, SKETCH);
+    const belowSea = new Float32Array(h.length); // height units below the sea, 0 elsewhere
     {
       const open = connectedToEdge(h, n, seaLevel);
       for (let i = 0; i < h.length; i++) {
@@ -3092,6 +3203,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
         if (h[i] <= seaLevel && !open[i] && !(SKETCH && SKETCH.coreS[i] > 0.5)) {
           // the old shape squeezed to a gentle slope (exact flats make the water flow slow
           // to compute), high enough that rivers do not cut it below the sea
+          belowSea[i] = seaLevel - h[i];
           h[i] = seaLevel + Math.max(0.006, 0.012 + (h[i] - seaLevel) * 0.25);
         }
       }
@@ -3127,7 +3239,12 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
       runoff[i] = RUNOFF_WET * Math.max(0, rain[i] - dryCut);
       keep[i] = 1 - lossPx * clamp((semiCut - rain[i]) / semiCut, 0, 1);
     }
-    const acc = computeFlowAccum(down, flowOrder, runoff, keep);
+    const acc0 = computeFlowAccum(down, flowOrder, runoff, keep);
+    // 6b) Lakes by water balance: closed basins keep their water (the flow is redone)
+    const lakes = balanceLakes(h, hf, n, seaLevel, temp, rain, runoff, keep, down, acc0);
+    const acc = lakes.acc;
+    window.TerrainMap.lastLakeStats = lakes.stats;
+    window.TerrainMap.lastBelowSea = belowSea;
 
 	debugBiomeStats(h, temp, rain, n, seaLevel, desertStrength);
 
@@ -3186,7 +3303,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     MORE_ZONES = !!opts.moreZones;
     // kept for redraw(): switching "more zones" repaints without building a new world
     // the currents view is the zone map with the currents drawn over it
-    LAST_DRAW = [ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode === 'currents' ? 'biomes' : mode, desertStrength, hf, seed, down];
+    LAST_DRAW = [ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold, mode === 'currents' ? 'biomes' : mode, desertStrength, lakes, seed, lakes.down];
     LAST_CURRENTS = mode === 'currents' && ocean ? [ctx, ocean, h, n, seaLevel, seed] : null;
     drawMap(...LAST_DRAW);
     if (LAST_CURRENTS) drawCurrents(...LAST_CURRENTS);

@@ -76,7 +76,7 @@
       for (let dx = -r; dx <= r; dx++) {
         const i = yy * n + (((x + dx) % n) + n) % n;
         if (rv && rv[i] > river) river = rv[i];
-        if (lake && lake[i]) lk = true;
+        if (lake && lake[i] && !(TM.lastSalty && TM.lastSalty[i])) lk = true; // salt water is no use
       }
     }
     return { river, lake: lk };
@@ -238,6 +238,11 @@
       if (Tmin >= 22 && c.P_year > 1500) out.push(t('feat.steam'));
       const alt = (TM.lastHeights[y * TM.lastSize + x] - TM.lastSeaLevel) / (1 - TM.lastSeaLevel);
       if (alt > 0.35) out.push(t('feat.mountain'));
+      // lakes and basins from the water balance (terrain-map.js, balanceLakes)
+      const ii = y * TM.lastSize + x;
+      if (c.isLake) out.push(t(TM.lastSalty && TM.lastSalty[ii] ? 'feat.saltLake' : 'feat.freshLake'));
+      else if (TM.lastSaltFlat && TM.lastSaltFlat[ii]) out.push(t('feat.saltFlat'));
+      else if (TM.lastBelowSea && TM.lastBelowSea[ii] > 0) out.push(t('feat.dryBasin'));
     } else {
       const iceMonths = T.filter((v) => v <= -1.79).length;
       if (iceMonths >= 12) out.push(t('feat.packIce'));
@@ -294,7 +299,10 @@
       const up = cu && cu.up > 0.35 ? ', ' + t('fauna.upwelling') : ''; // cold rich water
       return { flora: t('flora.sea' + k), fauna: t('fauna.sea' + k) + up };
     }
+    const ii = y * TM.lastSize + x;
+    if (c.isLake && TM.lastSalty && TM.lastSalty[ii]) return { flora: t('flora.saltLake'), fauna: t('fauna.saltLake') };
     if (c.isLake) return { flora: t('flora.lake'), fauna: t(Tann > 18 ? 'fauna.lakeWarm' : 'fauna.lake') };
+    if (TM.lastSaltFlat && TM.lastSaltFlat[ii]) return { flora: t('flora.saltFlat'), fauna: t('fauna.saltFlat') };
     const warm = Tann > 20 && has('flora.' + id + 'w'); // tropical variant (wetlands)
     let flora = has('flora.' + id) ? t('flora.' + id + (warm ? 'w' : '')) : '';
     let fauna = has('fauna.' + id) ? t('fauna.' + id + (warm ? 'w' : '')) : '';
@@ -327,7 +335,7 @@
     if (c.P_year < 250) {
       if (water.river > 0.3 || water.lake) { pros.push('oasis'); s -= 5; }
       else { s -= 30; cons.push('dry'); }
-    } else if (c.P_year >= 500 && c.P_year <= 2200) { s += 8; pros.push('rain'); }
+    } else if (c.P_year >= 500 && c.P_year <= 2200 && !(TM.lastSaltFlat && TM.lastSaltFlat[i])) { s += 8; pros.push('rain'); }
     // sea
     if (c.around.dist <= 2) { s += 12; pros.push('harbour'); }
     else if (!(water.river > 0.3) && !water.lake && c.around.dist >= 40) { s -= 6; cons.push('far'); }
@@ -340,9 +348,11 @@
     // soil
     const fertile = { 7: 1, 8: 1, 9: 1, 3: 0.5, 12: 0.5, 15: 0.6, 11: 0.6, 10: 0.2, 4: 0.1 };
     const poor = { 1: 1, 2: 1, 5: 1, 6: 1, 14: 1, 13: 0.5 };
-    if (fertile[id] >= 0.5) { s += 12 * fertile[id]; pros.push('fertile'); }
+    const saltFlat = TM.lastSaltFlat && TM.lastSaltFlat[i];
+    if (saltFlat) { s -= 20; cons.push('salt'); }
+    else if (fertile[id] >= 0.5) { s += 12 * fertile[id]; pros.push('fertile'); }
     else if (poor[id]) { s -= 15 * poor[id]; cons.push(id === 6 ? 'ice' : 'poor'); }
-    if ([4, 9, 10, 11, 8].includes(id)) pros.push('forest');
+    if (!saltFlat && [4, 9, 10, 11, 8].includes(id)) pros.push('forest');
     if (id === 15) { s -= 6; cons.push('swamp'); }
     if (Tann < -2 && id !== 6) cons.push('permafrost');
     // ground
@@ -383,13 +393,19 @@
     const c = climate(TM, x, y);
     const i = y * TM.lastSize + x;
     const id = TM.lastBiomeIds[i];
-    const name = c.isSea ? t('legend.sea') : c.isLake ? t('legend.lake') : t('biome.' + id);
+    const salty = TM.lastSalty && TM.lastSalty[i];
+    const name = c.isSea ? t('legend.sea') : c.isLake ? t(salty ? 'legend.saltLake' : 'legend.lake')
+      : TM.lastSaltFlat && TM.lastSaltFlat[i] ? t('legend.saltFlat') : t('biome.' + id);
+    // a basin below the sea (its real depth is kept, the sums use a hollow just above it)
+    const below = TM.lastBelowSea ? TM.lastBelowSea[i] : 0;
+    const belowM = Math.max(10, Math.round(Math.min(450, below / TM.lastSeaLevel * 1500) / 10) * 10);
     const lon = (x / TM.lastSize) * 360 - 180;
     const coord = `${Math.abs(Math.round(c.latDeg))}° ${t(c.latDeg >= 0 ? 'point.N' : 'point.S')}, `
       + `${Math.abs(Math.round(lon))}° ${t(lon >= 0 ? 'point.E' : 'point.W')}`;
     const alt = (TM.lastHeights[i] - TM.lastSeaLevel) / (1 - TM.lastSeaLevel);
     const height = c.isSea
       ? t('point.depth', { m: Math.round(-alt * TM.lastSeaLevel / (1 - TM.lastSeaLevel) * 5000 / 10) * 10 })
+      : below > 0 ? t('point.below', { m: belowM })
       : t('point.height', { m: Math.max(0, Math.round(alt * TOP_M / 50) * 50) });
     const code = c.isSea ? '' : koppen(c);
     const Tann = c.T.reduce((a, b) => a + b, 0) / 12;

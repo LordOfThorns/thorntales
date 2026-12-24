@@ -87,6 +87,8 @@
 
     const water = [
       item(`background:${rgb(A.lake)}`, t('legend.lake')),
+      item(`background:${rgb(A.saltLake)}`, t('legend.saltLake')),
+      item(`background:${rgb(A.saltFlat)}`, t('legend.saltFlat')),
       item(`background:${rgb(A.river)}`, t('legend.river'), 'legend__swatch--line'),
       item(`background:${rgb(TM.seaIceColor || [224, 234, 242])}`, t('legend.seaIce')),
     ].join('');

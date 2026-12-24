@@ -53,7 +53,11 @@
     const ice = TM.lastIce && TM.lastIce[i];
     if (ice === 1) return { color: TM.seaIceColor || [224, 234, 242], label: t('legend.seaIce'), level: '' };
     if (ice === 2) return { color: TM.atlas.snow, label: t('legend.seasonSnow'), level: levelText(TM, i, false) };
-    if (TM.lastLake && TM.lastLake[i]) return { color: TM.atlas.lake, label: t('legend.lake'), level: '' };
+    if (TM.lastLake && TM.lastLake[i]) {
+      const salty = TM.lastSalty && TM.lastSalty[i];
+      return { color: salty ? TM.atlas.saltLake : TM.atlas.lake, label: t(salty ? 'legend.saltLake' : 'legend.lake'), level: '' };
+    }
+    if (TM.lastSaltFlat && TM.lastSaltFlat[i]) return { color: TM.atlas.saltFlat, label: t('legend.saltFlat'), level: levelText(TM, i, false) };
     const id = ids[i];
     if (id === 0) return { color: TM.atlas.depthBands[1].c, label: t('legend.sea'), level: levelText(TM, i, true) };
     const color = (TM.zoneColor && TM.zoneColor(id)) || TM.biomeColors[id]; // as drawn; the label is exact
