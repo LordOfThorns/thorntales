@@ -947,16 +947,17 @@ function sampleHeightNearest(h, n, u, v) {
     return down;
   }
 
-  // Water a land cell adds to rivers: a little everywhere, much more where it rains.
-  // Average land rain is ~0.4, so a cell gives ~0.65 on average and the Rivers
+  // Water a land cell adds to rivers: only where it rains more than in a desert.
+  // Average land rain is ~0.4, so a cell gives ~0.5 on average and the Rivers
   // threshold keeps roughly its old meaning (drainage area in cells).
-  const RUNOFF_BASE = 0.15;
-  const RUNOFF_RAIN = 1.25;
+  const RUNOFF_WET = 2.4;      // per unit of rain above the desert line
+  const RIVER_DRY_LOSS = 0.012; // share of a river lost per px (at 768) of desert
 
   // order: cells by non-decreasing filled height (from fillDepressions), so walking it
   // backwards visits every cell before the lower cell it drains into.
   // runoff (optional): water each cell contributes; 1 per cell if omitted.
-  function computeFlowAccum(down, order, runoff) {
+  // keep (optional): share of the water a cell passes on (dry land loses some).
+  function computeFlowAccum(down, order, runoff, keep) {
     const nCells = down.length;
     const acc = new Float32Array(nCells);
     if (runoff) acc.set(runoff); else acc.fill(1);
@@ -964,7 +965,7 @@ function sampleHeightNearest(h, n, u, v) {
     for (let k = order.length - 1; k >= 0; k--) {
       const i = order[k];
       const d = down[i];
-      if (d >= 0) acc[d] += acc[i];
+      if (d >= 0) acc[d] += keep ? acc[i] * keep[i] : acc[i];
     }
 
     return acc;
@@ -1210,18 +1211,25 @@ function sampleHeightNearest(h, n, u, v) {
 
   // Seamless noise that shifts the ice and snow line: a hard edge, but broken into floes
   // and tongues instead of a smooth band. Cached per map size (the layer is redrawn live).
-  let ICE_EDGE = null;
+  let ICE_EDGE = null, ICE_FLOES = null;
+  const ICE_FLOE_BAND = 0.05;  // temperature band past the pack edge with loose floes
   function iceEdgeNoise(n, nh) {
     if (ICE_EDGE && ICE_EDGE.length === n * nh) return ICE_EDGE;
     ICE_EDGE = new Float32Array(n * nh);
+    ICE_FLOES = new Float32Array(n * nh); // small blobs: wfbm at a fine scale
     for (let y = 0; y < nh; y++) {
       const v = y / (nh - 1);
       for (let x = 0; x < n; x++) {
         const u = x / n;
         ICE_EDGE[idx(x, y, n)] = (wfbm(u, v, 18, 7300, 2, 0.5) - 0.5) * 0.05
           + (wfbm(u, v, 90, 7301, 1, 0.5) - 0.5) * 0.03;
+        ICE_FLOES[idx(x, y, n)] = wfbm(u, v, 110, 7302, 1, 0.5);
       }
     }
+    // stretch the floe noise to 0..1, so the thresholds below mean the same on any size
+    let lo = Infinity, hi = -Infinity;
+    for (const v of ICE_FLOES) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    for (let i = 0; i < ICE_FLOES.length; i++) ICE_FLOES[i] = (ICE_FLOES[i] - lo) / (hi - lo + 1e-9);
     return ICE_EDGE;
   }
 
@@ -1240,6 +1248,7 @@ function sampleHeightNearest(h, n, u, v) {
     const ice = new Uint8Array(n * nh); // 1 sea ice / frozen lake, 2 seasonal snow
     const tiltK = Math.min(1, planet.tilt / 15); // little tilt, little dry season
     const edge = iceEdgeNoise(n, nh); // ragged, crisp ice and snow edges
+    const FLOES = ICE_FLOES;
     const put = (i, c, a) => { const o = i * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = a * 255; };
     for (let y = 0; y < nh; y++) {
       const sl = 0.5 - y / (nh - 1);                       // signed latitude, + north
@@ -1252,7 +1261,9 @@ function sampleHeightNearest(h, n, u, v) {
         if (id === 0 || (lake && lake[i])) {
           // sea (and lakes): ice where it is cold enough
           const t = temp[i] + dRow * (id === 0 ? SEASON_SEA : 0.7);
-          const cover = t + edge[i] < ICE_T ? 1 : 0;
+          // the pack, and loose floes in a band beyond its edge (fewer farther out)
+          const past = t + edge[i] - ICE_T;
+          const cover = past < 0 || (past < ICE_FLOE_BAND && FLOES[i] > 0.62 + 0.25 * past / ICE_FLOE_BAND) ? 1 : 0;
           if (cover) { put(i, SEA_ICE, 0.94); ice[i] = 1; }
           continue;
         }
@@ -1330,6 +1341,10 @@ function sampleHeightNearest(h, n, u, v) {
   // no orography 5.7%, smoothed (6 cells, x2) 7.9%: ranges still cast rain shadows.
   const OROGRAPHY_SMOOTH = 6;  // coarse cells (1 cell = 4 px at 768)
   const OROGRAPHY_GAIN = 2;    // compensates the lower slopes of the smoothed height
+  const ITCZ_RAIN = 0.006;     // extra rain rate in the tropical belt (pBase is ~0.009)
+  const ITCZ_RECYCLE = 0.35;   // extra share of that rain given back to the air
+  const MONSOON = 0.35;        // strongest onshore wind part (the belt wind is ~1)
+  const MONSOON_R = 14;        // coarse cells: how far from the coast land counts
 
   function computeRain(h, n, seaLevel, temp, wind, desertStrength) {
     const ds = clamp(desertStrength ?? 0.35, 0, 1);
@@ -1384,6 +1399,36 @@ function sampleHeightNearest(h, n, u, v) {
         WY[j] = w.vy * w.spd * dt;
       }
     }
+    // Monsoon: in summer land heats faster than the sea and draws moist sea air inland,
+    // which is why east coasts in the subtropics and the middle latitudes are wet (China,
+    // the eastern USA) although the main wind blows from land to sea there. In a yearly
+    // mean this is an onshore part of the wind (towards more land), strongest between
+    // ~10 and ~40 deg and in warm places; on west coasts it mostly cancels the offshore
+    // trade wind, so the dry west coasts of the subtropics stay dry.
+    if (!PLANET.locked && MONSOON > 0) {
+      const LS = blurred(Float32Array.from(land), cg, MONSOON_R);
+      let gmax = 1e-9;
+      const GX = new Float32Array(cg * cgh), GY = new Float32Array(cg * cgh);
+      for (let y = 0; y < cgh; y++) {
+        for (let x = 0; x < cg; x++) {
+          const j = idx(x, y, cg);
+          GX[j] = (LS[idx(wrapX(x + 1, cg), y, cg)] - LS[idx(wrapX(x - 1, cg), y, cg)]) * 0.5;
+          GY[j] = (LS[idx(x, Math.min(cgh - 1, y + 1), cg)] - LS[idx(x, Math.max(0, y - 1), cg)]) * 0.5;
+          gmax = Math.max(gmax, Math.hypot(GX[j], GY[j]));
+        }
+      }
+      for (let y = 0; y < cgh; y++) {
+        const lat = Math.abs(y / (cgh - 1) - 0.5) * 2;
+        const band = smoothstep01(0.03, 0.12, lat) * (1 - smoothstep01(0.42, 0.58, lat));
+        for (let x = 0; x < cg; x++) {
+          const j = idx(x, y, cg);
+          const warm = clamp((T[j] - 0.3) / 0.3, 0, 1);
+          const k = MONSOON * band * warm * dt / gmax;
+          WX[j] += GX[j] * k;
+          WY[j] += GY[j] * k;
+        }
+      }
+    }
     // Lift is taken from a smoothed height: rain shadows belong to whole ranges,
     // not to every gully (per-gully lift made wet/dry stripes on every eroded slope)
     const oroR = OROGRAPHY_SMOOTH;
@@ -1423,6 +1468,19 @@ function sampleHeightNearest(h, n, u, v) {
         for (let x = 0; x < cg; x++) belt[idx(x, y, cg)] = b;
       }
     }
+    // The tropical rain belt (ITCZ): rising air near the equator rains on its own, not
+    // only from what the wind brings, and over the year the belt swings with the sun
+    // (about +-15 deg on Earth), so 0..~20 deg get convective rain; tropical forests also
+    // give much of the rain back to the air, so moisture reaches far inland (the Amazon).
+    // Without this a big tropical continent dried out a few hundred km from the coast.
+    const trop = new Float32Array(cgh);
+    if (!PLANET.locked) {
+      const swing = 0.06 + 0.65 * Math.min(PLANET.tilt, 45) / 90; // Earth: ~0.23 = 21 deg
+      for (let y = 0; y < cgh; y++) {
+        const lat = Math.abs(y / (cgh - 1) - 0.5) * 2;
+        trop[y] = 1 - smoothstep01(swing * 0.45, swing, lat);
+      }
+    }
     const evap = (j) => 0.35 + 0.65 * T[j];
     const capacity = (j) => 0.2 + 0.8 * T[j];
     for (let j = 0; j < Q.length; j++) Q[j] = land[j] ? 0 : evap(j);
@@ -1458,13 +1516,14 @@ function sampleHeightNearest(h, n, u, v) {
             PR[j] = 0;
           } else {
             const lift = LIFT[j];
-            let rate = pBase + (lift > 0 ? kOro * lift : 0);
+            const tk = trop[y] * clamp((T[j] - 0.45) / 0.3, 0, 1); // warm tropics only
+            let rate = pBase + ITCZ_RAIN * tk + (lift > 0 ? kOro * lift : 0);
             if (lift < 0) rate *= Math.exp(kShadow * lift);
             rate *= belt[j];
             let p = q * clamp(rate, 0, 0.9);
             const excess = q - p - capacity(j);
             if (excess > 0) p += excess;
-            q -= p * (1 - recycle);
+            q -= p * (1 - recycle - ITCZ_RECYCLE * tk);
             PR[j] = p;
           }
           Qn[j] = q;
@@ -1653,6 +1712,8 @@ function sampleHeightNearest(h, n, u, v) {
   const MEANDER_WAVE = 26;        // px at 768, for a big river (average loop length)
   const MEANDER_FLAT_SLOPE = 0.006; // above this slope (per px at 768) bends shrink
   const MEANDER_STEEP = 0.35;     // share of the bend left on steep ground
+  const RIVER_MIN_LEN = 30;       // px at 768: shorter river systems are not drawn
+  const RIVER_MIN_BIG = 6;        // ... unless they carry this many times the threshold
 
   function chaikin(pts, passes) {
     let p = pts;
@@ -1683,6 +1744,34 @@ function sampleHeightNearest(h, n, u, v) {
       if (openSea[i] || lake[i] || acc[i] <= threshold) continue;
       isRiver[i] = 1;
       if (acc[i] > accMax) accMax = acc[i];
+    }
+
+    // Short coastal streams: on an even slope to the sea water runs down in parallel
+    // lines, each gathers the same and crosses the threshold at the same distance from the
+    // shore, which drew a comb of equal short rivers. A river system whose longest course
+    // (source to mouth) is shorter than RIVER_MIN_LEN is not drawn, unless it is big.
+    {
+      const cells = [];
+      for (let i = 0; i < N; i++) if (isRiver[i]) cells.push(i);
+      cells.sort((a, b) => acc[a] - acc[b]); // upstream before downstream
+      const upLen = new Float32Array(N);
+      for (const i of cells) {
+        const d = down[i];
+        if (d < 0 || !isRiver[d]) continue;
+        const diag = (d % n) !== (i % n) && ((d / n) | 0) !== ((i / n) | 0);
+        const l = upLen[i] + (diag ? 1.414 : 1);
+        if (l > upLen[d]) upLen[d] = l;
+      }
+      // the mouth decides for the whole system: walk downstream, newest first
+      const keepSys = new Int8Array(N); // 0 unknown, 1 keep, -1 drop
+      const minLen = RIVER_MIN_LEN * px, bigFlow = threshold * RIVER_MIN_BIG;
+      for (let k = cells.length - 1; k >= 0; k--) {
+        const i = cells[k];
+        const d = down[i];
+        if (d >= 0 && isRiver[d] && keepSys[d]) { keepSys[i] = keepSys[d]; continue; }
+        keepSys[i] = upLen[i] >= minLen || acc[i] >= bigFlow ? 1 : -1; // a mouth
+      }
+      for (const i of cells) if (keepSys[i] < 0) isRiver[i] = 0;
     }
     const logThr = Math.log(Math.max(2, threshold));
     const logMax = Math.log(accMax + 1e-9);
@@ -1984,6 +2073,28 @@ function sampleHeightNearest(h, n, u, v) {
     return t * t * (3 - 2 * t);
   }
 
+  // Distance in px from every cell to the nearest land cell (4 neighbours, wraps east-west),
+  // counted up to max; farther cells get max
+  const SEA_FAR_FROM = 10, SEA_FAR_TO = 26; // px at 768: the shelf may reach this far
+  const SEA_FAR_DEPTH = 0.26;               // open sea never shallower than this
+  function distanceToLand(land, n, nh, max) {
+    const N = n * nh;
+    const dist = new Float32Array(N).fill(max);
+    let q = [];
+    for (let i = 0; i < N; i++) if (land[i]) { dist[i] = 0; q.push(i); }
+    for (let d = 1; d < max && q.length; d++) {
+      const next = [];
+      for (const i of q) {
+        const x = i % n, y = (i / n) | 0;
+        const nb = [idx(wrapX(x - 1, n), y, n), idx(wrapX(x + 1, n), y, n),
+          y > 0 ? i - n : -1, y < nh - 1 ? i + n : -1];
+        for (const j of nb) if (j >= 0 && dist[j] > d) { dist[j] = d; next.push(j); }
+      }
+      q = next;
+    }
+    return dist;
+  }
+
   // A copy of the zone ids with every wetland cell given a neighbouring zone, spreading in
   // from the edges of each wetland patch (they are bands a few px wide along rivers)
   function absorbWetlands(ids, n, nh) {
@@ -2122,7 +2233,12 @@ function drawMap(ctx, h, acc, temp, rain, biomeIds, n, seaLevel, riverThreshold,
   // Sea depth (follows the real seabed, so shelves are wide where the bottom is shallow
   // far out and absent off steep coasts); a light blur keeps band edges from speckling
   const hSea = blurred(h, n, Math.max(1, Math.round(2 * px)));
-  const seaDepth = (j) => (land[j] ? 0 : clamp((seaLevel - hSea[j]) / (seaLevel + 1e-9), 0, 1));
+  // Shallows hug the coasts: the noisy seabed rose near the surface in the open ocean and
+  // drew pale blots far from any land. Away from land (and islands) the sea is never
+  // shallower than SEA_FAR_DEPTH; within the shelf width the real seabed shows.
+  const landDist = distanceToLand(land, n, nh, Math.ceil(SEA_FAR_TO * px) + 1);
+  const farDepth = (j) => SEA_FAR_DEPTH * smoothstep01(SEA_FAR_FROM * px, SEA_FAR_TO * px, landDist[j]);
+  const seaDepth = (j) => (land[j] ? 0 : Math.max(farDepth(j), clamp((seaLevel - hSea[j]) / (seaLevel + 1e-9), 0, 1)));
   const shelf = new Float32Array(N); // 1 where the water is shallow
   for (let i = 0; i < N; i++) {
     if (!land[i] && seaDepth(i) < SHORE_SHALLOW_DEPTH) shelf[i] = 1;
@@ -2643,11 +2759,20 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     // 6) Hydrology: fill depressions (with a tiny slope), D8 flow, rain-weighted accumulation
     const { filled: hf, order: flowOrder } = fillDepressions(h, n, seaLevel);
     const down = computeFlowDir(hf, n, seed); // rivers wander in curves (see computeFlowDir)
+    // Rivers are fed only where it rains more than in a desert (the same line as the
+    // desert zone), and lose water on their way through dry land (evaporation, seepage):
+    // a big river from wet mountains still crosses a desert, but no river starts in one.
+    const ds2 = desertStrength * desertStrength;
+    const dryCut = 0.18 + 0.18 * ds2, semiCut = 0.36 + 0.12 * ds2; // as in biomeId
     const runoff = new Float32Array(n * nh);
+    const keep = new Float32Array(n * nh);
+    const lossPx = RIVER_DRY_LOSS / (nh / 768); // per px: the same loss per km on any size
     for (let i = 0; i < runoff.length; i++) {
-      runoff[i] = h[i] > seaLevel ? RUNOFF_BASE + RUNOFF_RAIN * rain[i] : 0;
+      if (h[i] <= seaLevel) { keep[i] = 1; continue; }
+      runoff[i] = RUNOFF_WET * Math.max(0, rain[i] - dryCut);
+      keep[i] = 1 - lossPx * clamp((semiCut - rain[i]) / semiCut, 0, 1);
     }
-    const acc = computeFlowAccum(down, flowOrder, runoff);
+    const acc = computeFlowAccum(down, flowOrder, runoff, keep);
 
 	debugBiomeStats(h, temp, rain, n, seaLevel, desertStrength);
 
@@ -2698,6 +2823,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	window.TerrainMap.lastSeaLevel = seaLevel;
 	// for the seasons layer (seasonLayer): the year-mean temperature and the planet
 	window.TerrainMap.lastTemp = temp;
+	window.TerrainMap.lastRain = rain; window.TerrainMap.lastWind = windGrid; // for checks in the console
 	window.TerrainMap.lastPlanet = { ...PLANET };
 
     MORE_ZONES = !!opts.moreZones;
