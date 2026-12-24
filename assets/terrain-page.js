@@ -161,7 +161,7 @@
     const g = shown.getContext('2d');
     g.drawImage(work, 0, 0);
     const PS = window.PlanetSystem;
-    layerData = null; tintNow = null; detail = null; // the detailed view is drawn again
+    layerData = null; tintNow = null;
     if (TerrainMap.lastMode !== 'wind' && TerrainMap.lastMode !== 'currents' && TerrainMap.seasonLayer) {
       const layer = TerrainMap.seasonLayer(PS ? PS.season() : null);
       if (layer) g.drawImage(layer, 0, 0);
@@ -181,6 +181,7 @@
     }
     base = shown;
     texDirty = true;
+    if (window.MapDetail) MapDetail.reset(layerData, tintNow); // the kept tiles are of another picture
     draw();
   }
   if (window.PlanetSystem) PlanetSystem.onLive(() => { if (!busy && base) compose(); });
@@ -207,71 +208,102 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base, -ox, -oy);
     if (n - ox < viewW) ctx.drawImage(base, n - ox, -oy); // the part past the seam
-    // the detailed view of the last still window, moved with the map while it is dragged
-    if (detail && detail.base === base && detail.scale === scale) {
-      const dw = detail.canvas.width / detail.Z, dh = detail.canvas.height / detail.Z;
-      for (const shift of [-n, 0, n]) {
-        const dx = detail.ox + shift - ox;
-        if (dx < viewW && dx + dw > 0) ctx.drawImage(detail.canvas, dx, detail.oy - oy, dw, dh);
-      }
-    }
-    TerrainMap.view = { ox, oy, scale };
+    drawDetail(ctx, viewW, viewH);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawScale(ctx, nh);
+    TerrainMap.view = { ox, oy, scale, detail: detailLevel() };
     dispatchEvent(new Event('terrain-view')); // map-point.js moves its marker
-    scheduleDetail();
   }
 
   // ---------- Zoom and the detailed view (map-detail.js) ----------
-  // Closer than about one screen pixel per map pixel, the visible window is drawn again with
-  // finer details a moment after the map stops moving.
+  // Closer than about one and a half screen pixels per map pixel, the map is drawn again
+  // with finer details in tiles on a fixed grid (MapDetail keeps them): the visible ones are
+  // drawn first, then a ring around the window, so dragging rarely shows a blurry edge and a
+  // place seen once comes back at once. A tile not ready yet shows the coarser one, if kept.
   const SCALE_MAX = 12;     // css px per map pixel at the closest
-  const DETAIL_FROM = 1.6;  // device px per map pixel from which the window gets details
-  const DETAIL_PIXELS = 1.4e6; // the detailed image is at most this many pixels
-  let detail = null;        // { canvas, ox, oy, scale, Z, base }
-  let detailJob = null, detailTimer = 0;
+  const KM_ROUND = 40075;   // the world's width, km (an Earth-sized planet)
   let layerData = null, tintNow = null; // what compose() laid over the map
 
-  function scheduleDetail() {
-    clearTimeout(detailTimer);
-    if (detailJob) { detailJob.cancel = true; detailJob = null; }
-    const dpr = window.devicePixelRatio || 1;
+  function detailLevel() {
     const mode = TerrainMap.lastMode;
-    if (!window.MapDetail || globe || !base || mode === 'wind' || mode === 'currents') return;
-    if (scale * dpr < DETAIL_FROM) return;
-    if (detail && detail.base === base && detail.scale === scale && detail.ox === ox && detail.oy === oy
-      && detail.w === stage.clientWidth && detail.h === stage.clientHeight) return;
-    detailTimer = setTimeout(runDetail, 160);
+    if (!window.MapDetail || globe || !base || mode === 'wind' || mode === 'currents') return 0;
+    return MapDetail.level(scale * (window.devicePixelRatio || 1));
   }
 
-  async function runDetail() {
-    const w = stage.clientWidth, h = stage.clientHeight;
-    let r = Math.min(window.devicePixelRatio || 1, 1.5);
-    if (w * h * r * r > DETAIL_PIXELS) r = Math.sqrt(DETAIL_PIXELS / (w * h));
-    const token = { cancel: false };
-    detailJob = token;
-    const job = { ox, oy, scale, base, w, h, Z: scale * r };
-    let cv = null;
-    try {
-      cv = await MapDetail.render({ ox, oy, Z: job.Z, W: Math.ceil(w * r), H: Math.ceil(h * r), layer: layerData, tint: tintNow, token });
-    } catch (err) {
-      console.error('detail failed', err);
+  // draws the kept tiles over the map (ctx in map px) and asks for the missing ones
+  function drawDetail(ctx, viewW, viewH) {
+    const Z = detailLevel();
+    if (!Z) return;
+    const span = MapDetail.TILE / Z;
+    const tiles = MapDetail.tilesFor(Z, ox, oy, viewW, viewH);
+    for (const t of tiles) {
+      let e = MapDetail.get(Z, t.tx, t.ty);
+      if (e) { ctx.drawImage(e.canvas, t.x - ox, t.y - oy, span + 1 / Z, span + 1 / Z); continue; }
+      // not ready: a kept tile of the level below or above, if any
+      for (const Z2 of [Z / 2, Z * 2]) {
+        const span2 = MapDetail.TILE / Z2;
+        const near = MapDetail.tilesFor(Z2, t.x, t.y, span - 1e-6, span - 1e-6);
+        for (const t2 of near) {
+          e = MapDetail.get(Z2, t2.tx, t2.ty);
+          if (!e) continue;
+          // clip to this tile's square
+          ctx.save();
+          ctx.beginPath(); ctx.rect(t.x - ox, t.y - oy, span, span); ctx.clip();
+          ctx.drawImage(e.canvas, t2.x - ox, t2.y - oy, span2 + 1 / Z2, span2 + 1 / Z2);
+          ctx.restore();
+        }
+      }
     }
-    if (token.cancel || !cv) return;
-    detailJob = null;
-    detail = { canvas: cv, ...job };
-    draw();
+    // the visible tiles first, then a ring of half a window around
+    const ring = MapDetail.tilesFor(Z, ox - viewW / 2, oy - viewH / 2, viewW * 2, viewH * 2);
+    const seen = new Set(tiles.map((t) => `${t.tx}/${t.ty}`));
+    MapDetail.want(tiles.concat(ring.filter((t) => !seen.has(`${t.tx}/${t.ty}`))), tileReady);
+  }
+  let tileFrame = 0;
+  function tileReady() {
+    if (tileFrame) return;
+    tileFrame = requestAnimationFrame(() => { tileFrame = 0; draw(); });
   }
 
-  // zoom by factor f keeping the map point under (cx, cy) (css px in the window) in place
+  // the scale bar in the lower left corner: a round length that is 60-130 css px long
+  function drawScale(ctx, nh) {
+    const kmPerPx = KM_ROUND / 2 / nh / scale; // along a meridian: true everywhere
+    const target = 110 * kmPerPx;
+    const p = Math.pow(10, Math.floor(Math.log10(target)));
+    const m = target / p;
+    const km = (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+    const len = km / kmPerPx;
+    const label = km >= 1 ? `${km.toLocaleString(I18n.lang)} ${I18n.t('terrain.km')}` : `${Math.round(km * 1000)} ${I18n.t('terrain.m')}`;
+    const x = 12, y = stage.clientHeight - 14;
+    ctx.save();
+    ctx.font = '600 12px "Noto Sans", sans-serif';
+    ctx.textBaseline = 'bottom';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(10, 10, 22, 0.62)';
+    ctx.fillRect(x - 6, y - 24, Math.max(len, tw) + 12, 32);
+    ctx.strokeStyle = '#e8d9a8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5);
+    ctx.stroke();
+    ctx.fillStyle = '#e8d9a8';
+    ctx.fillText(label, x, y - 6);
+    ctx.restore();
+  }
+
+  // zoom by factor f keeping the map point under (cx, cy) (css px in the window) in place;
+  // false when it is already as close / as far as it goes
   function zoomAt(f, cx, cy) {
-    if (!base || globe || busy) return;
+    if (!base || globe || busy) return false;
     const n = base.width;
     const s = clampN(scale * f, stage.clientWidth / n, SCALE_MAX);
-    if (s === scale) return;
+    if (Math.abs(s - scale) < 1e-9) return false;
     const X = ox + cx / scale, Y = oy + cy / scale;
     scale = s;
     ox = X - cx / scale;
     oy = Y - cy / scale;
     draw();
+    return true;
   }
   const zoomBox = document.createElement('div');
   zoomBox.className = 'map-zoom';
@@ -287,12 +319,13 @@
     zoomBox.appendChild(b);
   }
   stage.appendChild(zoomBox);
-  // Ctrl + wheel (and the pinch of a touchpad) zooms; the plain wheel scrolls the page
+  // the wheel over the map zooms; at the closest / farthest it scrolls the page as usual
   canvas.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey || !base || globe) return;
-    e.preventDefault();
+    if (!base || globe || busy) return;
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     const rect = canvas.getBoundingClientRect();
-    zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - rect.left, e.clientY - rect.top);
+    const f = Math.exp(-clampN(dy, -200, 200) * (e.ctrlKey ? 0.01 : 0.0025));
+    if (zoomAt(f, e.clientX - rect.left, e.clientY - rect.top) || e.ctrlKey) e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('dblclick', (e) => {
     const rect = canvas.getBoundingClientRect();

@@ -1999,12 +1999,15 @@ function sampleHeightNearest(h, n, u, v) {
   }
 
   let RIVER_PATHS = []; // smoothed river lines of the last map: [{x, y, f}] in map px
-  function rasterizeRivers(h, acc, down, n, seaLevel, threshold, lake, openSea, seed) {
+  // opt (the detailed view, map-detail.js): { fThreshold, minLenK } = only return the paths,
+  // with a lower threshold; streams below fThreshold get f < 0 (thinner, no meanders)
+  function rasterizeRivers(h, acc, down, n, seaLevel, threshold, lake, openSea, seed, opt) {
     const nh = h.length / n; // map height (n is the width)
     const N = n * nh;
     const px = nh / 768;
     const out = new Float32Array(N);
-    RIVER_PATHS = [];
+    const paths = [];
+    if (!opt) RIVER_PATHS = paths;
     if (!down) return out;
 
     const isRiver = new Uint8Array(N);
@@ -2033,7 +2036,7 @@ function sampleHeightNearest(h, n, u, v) {
       }
       // the mouth decides for the whole system: walk downstream, newest first
       const keepSys = new Int8Array(N); // 0 unknown, 1 keep, -1 drop
-      const minLen = RIVER_MIN_LEN * px, bigFlow = threshold * RIVER_MIN_BIG;
+      const minLen = RIVER_MIN_LEN * px * (opt ? opt.minLenK : 1), bigFlow = threshold * RIVER_MIN_BIG;
       for (let k = cells.length - 1; k >= 0; k--) {
         const i = cells[k];
         const d = down[i];
@@ -2042,9 +2045,10 @@ function sampleHeightNearest(h, n, u, v) {
       }
       for (const i of cells) if (keepSys[i] < 0) isRiver[i] = 0;
     }
-    const logThr = Math.log(Math.max(2, threshold));
+    const logThr = Math.log(Math.max(2, opt ? opt.fThreshold : threshold));
     const logMax = Math.log(accMax + 1e-9);
-    const flowT = (a) => clamp((Math.log(Math.max(a, 1)) - logThr) / (logMax - logThr + 1e-9), 0, 1);
+    const fThr = opt ? opt.fThreshold : threshold;
+    const flowT = (a) => (a < fThr ? -(1 - Math.sqrt(a / fThr)) : clamp((Math.log(Math.max(a, 1)) - logThr) / (logMax - logThr + 1e-9), 0, 1));
 
     const hasDonor = new Uint8Array(N);
     for (let i = 0; i < N; i++) if (isRiver[i] && down[i] >= 0 && isRiver[down[i]]) hasDonor[down[i]] = 1;
@@ -2057,13 +2061,14 @@ function sampleHeightNearest(h, n, u, v) {
     g.lineJoin = 'round';
 
     const visited = new Uint8Array(N);
-    const rng = mulberry32(seed + 4242);
+    const rng = mulberry32(seed + (opt ? 4343 : 4242));
     for (let s = 0; s < N; s++) {
-      if (!isRiver[s] || hasDonor[s]) continue;
+      if (!isRiver[s] || hasDonor[s] || (opt && acc[s] > fThr)) continue;
       // trace downstream
       const cells = [];
       let i = s;
-      while (i >= 0 && isRiver[i] && !visited[i]) {
+      // the detailed view adds only the small streams: they end where they meet a map river
+      while (i >= 0 && isRiver[i] && !visited[i] && !(opt && acc[i] > fThr)) {
         visited[i] = 1;
         cells.push(i);
         i = down[i];
@@ -2102,10 +2107,11 @@ function sampleHeightNearest(h, n, u, v) {
           h[idx(cx, Math.min(nh - 1, cy + 1), n)] - h[idx(cx, Math.max(0, cy - 1), n)]
         ) * 0.5 / px;
         const flat = MEANDER_STEEP + (1 - MEANDER_STEEP) * (1 - smoothstep(clamp(slope / MEANDER_FLAT_SLOPE, 0, 1)));
-        const wave = (8 + MEANDER_WAVE * p.f) * px;
+        const pf = Math.max(0, p.f);
+        const wave = (8 + MEANDER_WAVE * pf) * px;
         if (k > 0) phase += (len[k] - len[k - 1]) / wave; // in loops
         const taper = clamp(Math.min(len[k], total - len[k]) / (wave * 0.5), 0, 1);
-        const amp = (0.6 + MEANDER_AMP * p.f) * px * flat * taper;
+        const amp = (0.6 + MEANDER_AMP * pf) * px * flat * taper * (p.f < 0 ? 0.6 : 1);
         // two scales of smooth noise along the river: big uneven loops and small wobbles
         const row = s * 0.0137;
         const off = ((valueNoise2(phase, row, seed + 4300) - 0.5) * 3.2
@@ -2113,7 +2119,8 @@ function sampleHeightNearest(h, n, u, v) {
         return { x: p.x - ty * off, y: p.y + tx * off, f: p.f };
       });
 
-      RIVER_PATHS.push(bent); // the detailed view redraws them as sharp lines
+      paths.push(bent); // the detailed view redraws them as sharp lines
+      if (opt) continue;
       for (const shift of [-n, 0, n]) {
         for (let k = 1; k < bent.length; k++) {
           const a = bent[k - 1], b = bent[k];
@@ -2127,6 +2134,7 @@ function sampleHeightNearest(h, n, u, v) {
       }
     }
 
+    if (opt) return paths;
     const data = g.getImageData(0, 0, n, nh).data;
     for (let i = 0; i < N; i++) out[i] = data[i * 4 + 3] / 255;
     return out;
@@ -2295,10 +2303,12 @@ function sampleHeightNearest(h, n, u, v) {
 
     // masks: lake water (fresh lakes spill, closed ones are salty) and salt flats
     const lake = new Float32Array(N), salty = new Uint8Array(N), saltFlat = new Uint8Array(N);
+    const smallLake = new Uint8Array(N); // lakes under the minimum size: only the detailed view shows them
     let lakeCells = 0, saltCells = 0, closed = 0;
     for (const B of basins) {
       const wet = B.wet >= minLake || B.full ? B.wet : 0;
       for (let k = 0; k < wet; k++) { lake[B.cells[k]] = 1; if (!B.full) salty[B.cells[k]] = 1; }
+      if (!wet) for (let k = 0; k < B.wet; k++) smallLake[B.cells[k]] = 1;
       lakeCells += wet;
       if (B.full || B.inflow <= 0) continue;
       closed++;
@@ -2312,7 +2322,7 @@ function sampleHeightNearest(h, n, u, v) {
     const soft = blurred(saltFlat, n, Math.max(2, Math.round(3 * px)));
     for (let i = 0; i < N; i++) saltFlat[i] = soft[i] > 0.5 && !lake[i] && lab[i] >= 0 ? 1 : 0;
     dropSmallRegions(saltFlat, n, Math.max(4, Math.round(6 * px * px)));
-    return { lake, salty, saltFlat, acc, down: down2, stats: { basins: basins.length, closed, lakeCells, saltCells } };
+    return { lake, salty, saltFlat, smallLake, acc, down: down2, stats: { basins: basins.length, closed, lakeCells, saltCells } };
   }
 
   // Transition belts between zones. On Earth a desert does not meet a dense forest:
@@ -3254,6 +3264,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     const acc = lakes.acc;
     window.TerrainMap.lastLakeStats = lakes.stats;
     window.TerrainMap.lastBelowSea = belowSea;
+    window.TerrainMap.lastSmallLake = lakes.smallLake;
 
 	debugBiomeStats(h, temp, rain, n, seaLevel, desertStrength);
 
@@ -3329,6 +3340,13 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
     seasonLayer, lastIce: null, seaIceColor: SEA_ICE,
     seasonDelta, latSteps: LAT_STEPS, // for the point summary (map-point.js)
     _oceanSample: oceanSample, // for drawCurrents (outside this closure) and map-point.js
+    // the small streams below the river threshold (thrK = share of it), for map-detail.js
+    riverPaths(thrK) {
+      if (!LAST_DRAW) return [];
+      const [, h, acc, , , , n, seaLevel, thr, , , , seed, down] = LAST_DRAW;
+      const T = window.TerrainMap;
+      return rasterizeRivers(h, acc, down, n, seaLevel, Math.max(2, thr * thrK), T.lastLake, T.lastOpenSea, seed, { fThreshold: thr, minLenK: 0.3 });
+    },
     // for the detailed view of a zoomed-in window (map-detail.js)
     _lib: { wfbm, biomeId, BIOME, zoneColors, ATLAS, reliefWash, SH_L, smoothstep01, SEA_FAR_DEPTH },
     // the colour a zone has on the map now (groups unless "more zones")

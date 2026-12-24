@@ -1,15 +1,23 @@
 /* map-detail.js
-   The detailed view of a zoomed-in window (terrain.html). The generated map stays the frame
-   of the world; when the reader zooms in past about one screen pixel per map pixel, only the
-   visible window is drawn again, finer:
-   - heights: the map heights through a smooth (bicubic) curve plus finer octaves of the same
-     kind of noise, as strong as the local slope (steep mountains get crests and gullies,
-     plains stay gentle); in the mountains the detail is ridged. The noise lives on world
-     coordinates, so every zoom and every position gives the same details;
-   - rivers: the smoothed river lines of the map, drawn sharp, in valleys cut along them;
-   - coast, lakes, salt flats, snow and ice: the map masks with a noisy, crisp edge;
-   - zones: the map zones with jagged edges at every scale, but mountains are worked out
-     again from the fine heights (rock, meadows, snow on the peaks, green valleys);
+   The detailed view of a zoomed-in map (terrain.html). The generated map stays the frame of
+   the world; closer than about one and a half screen pixels per map pixel, the map is drawn
+   again, finer, in square tiles on a fixed grid of world coordinates (one grid per zoom
+   level: 2, 4, 8, 16 detail pixels per map pixel). Tiles are kept (the last TILE_KEEP), so
+   a place seen once comes back at once when the map is dragged over it again.
+   Everything in a tile is a function of world coordinates (with a margin around the tile
+   for the blurs and the neighbours), so tiles meet without seams and every visit gives the
+   same picture:
+   - heights: the map heights through a smooth (bicubic) curve plus finer octaves of noise,
+     as strong as the local slope (crests and gullies in the mountains, gentle plains),
+     ridged in the mountains;
+   - rivers: the smoothed river lines of the map, sharp, in valleys cut along them; closer in,
+     the smaller streams of the same drainage (TerrainMap.riverPaths with a lower threshold)
+     join them;
+   - water: the coast from the fine heights, the map's lakes and also its small lakes (too
+     small for the map), lakes of a few km in wet flat land (many more in cold, once
+     glaciated country), salt flats, snow and ice of the season layer, with crisp noisy edges;
+   - zones: the map zones with smooth ragged borders, mountains worked out again from the
+     fine heights (rock, meadows, snow on the peaks, green valleys);
    - shading and colours as on the map (terrain-map.js, drawMap).
    The details are plausible invention, not physics: the big picture never changes.
 */
@@ -19,17 +27,24 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
 
+  const TILE = 256;            // detail px per tile side
+  const TILE_KEEP = 110;       // tiles kept in memory (~0.5 MB each)
+  const LEVELS = [2, 4, 8, 16]; // detail px per map px
   const DETAIL_TOP = 4;        // the coarsest added wavelength, map px
   const DETAIL_SLOPE = 0.55;   // share of the local slope carried on to finer scales
   const DETAIL_BASE = 0.0006;  // relief per map px of wavelength on flat ground
   const VALLEY = 0.9;          // rivers cut valleys this deep (share of the local detail)
   const RIVER_GROW = 0.5;      // river lines grow as zoom^this (real rivers are thin)
+  const STREAMS = { 2: 0.35, 4: 0.15, 8: 0.07, 16: 0.04 }; // streams down to this share of the river threshold
+  const POND_THR = 0.75;       // noise above this is a lake (lower where cold and wet)
+  const POND_FLAT = 0.02;      // only where the local relief is under this
+  const POND_RAIN = 0.42;      // ... and it is this wet
   const MOUNTAIN_IDS = new Set([6, 13, 14]); // snow, alpine meadows, rock: from fine heights
 
-  // ---------- Per world: the local slope ----------
+  // ---------- Per world: the local slope and the river lines ----------
   let world = null;
   function worldData(TM) {
-    if (world && world.h === TM.lastHeights) return world;
+    if (world && world.h === TM.lastHeights && world.paths === TM.lastRiverPaths) return world;
     const h = TM.lastHeights, n = TM.lastSize, nh = TM.lastHeight;
     const s = new Float32Array(n * nh);
     for (let y = 0; y < nh; y++) {
@@ -41,8 +56,71 @@
         s[y * n + x] = Math.hypot(gx, gy);
       }
     }
-    world = { h, slope: boxBlur(s, n, nh, 2, true) };
+    // open sea, softened: its edge is a smooth line, not the steps of the map cells
+    const os = Float32Array.from(TM.lastOpenSea);
+    const seaSoft = boxBlur(boxBlur(os, n, nh, 1, true), n, nh, 1, true);
+    world = { h, paths: TM.lastRiverPaths, slope: boxBlur(s, n, nh, 2, true), seaSoft, lines: {} };
     return world;
+  }
+
+  // small streams follow the grid of the drainage (straight runs, right angles): resampled
+  // every half pixel, smoothed (about a Gaussian of 2 px: repeated 1-2-1 averaging, the
+  // ends stay, so the mouth stays on its river) and bent a little by noise across the course
+  function softStream(p, seed, wfbm, n, nh) {
+    const STEP = 0.5, PASSES = 32;
+    let q = [p[0]];
+    for (let k = 1; k < p.length; k++) {
+      const a = p[k - 1], b = p[k];
+      const len = Math.hypot(b.x - a.x, b.y - a.y), m = Math.max(1, Math.round(len / STEP));
+      for (let j = 1; j <= m; j++) {
+        const t = j / m;
+        q.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, f: b.f });
+      }
+    }
+    const last = q.length - 1;
+    if (last < 2) return q;
+    let xs = Float64Array.from(q, (o) => o.x), ys = Float64Array.from(q, (o) => o.y);
+    let x2 = new Float64Array(xs), y2 = new Float64Array(ys);
+    for (let it = 0; it < PASSES; it++) {
+      for (let k = 1; k < last; k++) {
+        x2[k] = (xs[k - 1] + 2 * xs[k] + xs[k + 1]) * 0.25;
+        y2[k] = (ys[k - 1] + 2 * ys[k] + ys[k + 1]) * 0.25;
+      }
+      [xs, x2] = [x2, xs]; [ys, y2] = [y2, ys];
+    }
+    const out = [];
+    for (let k = 0; k <= last; k += 2) {
+      let x = xs[k], y = ys[k];
+      if (k > 0 && k < last) {
+        const dx = xs[Math.min(last, k + 1)] - xs[k - 1], dy = ys[Math.min(last, k + 1)] - ys[k - 1];
+        const len = Math.hypot(dx, dy) || 1;
+        const taper = Math.min(1, k / 12, (last - k) / 12);
+        const w = (wfbm(x / n, y / nh, Math.round(nh / 8), seed + 9400, 2) - 0.5) * 3 * taper;
+        x -= dy / len * w; y += dx / len * w;
+      }
+      out.push({ x, y, f: q[k].f });
+    }
+    if (out[out.length - 1] !== q[last]) out.push(q[last]);
+    return out;
+  }
+
+  // river lines for a level: the map's rivers plus the smaller streams, with bounding boxes
+  function riverLines(TM, wd, Z) {
+    if (wd.lines[Z]) return wd.lines[Z];
+    const withBox = (p, small) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const q of p) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      return { p, x0, x1, y0, y1, small };
+    };
+    const main = (TM.lastRiverPaths || []).map((p) => withBox(p, false));
+    let small = [];
+    const L = TM._lib, nh = TM.lastHeight;
+    try {
+      small = (TM.riverPaths ? TM.riverPaths(STREAMS[Z] || 0.35) : [])
+        .map((p) => withBox(softStream(p, TM.lastSeed, L.wfbm, TM.lastSize, nh), true));
+    } catch (e) { console.error(e); small = []; }
+    wd.lines[Z] = main.concat(small);
+    return wd.lines[Z];
   }
 
   // separable box blur; wrap = the rows wrap east-west
@@ -51,21 +129,21 @@
     const k = 1 / (2 * r + 1);
     for (let y = 0; y < hgt; y++) {
       const o = y * w;
+      let s = 0;
+      const at = (xx) => src[o + (wrap ? ((xx % w) + w) % w : clamp(xx, 0, w - 1))];
+      for (let d = -r; d <= r; d++) s += at(d);
       for (let x = 0; x < w; x++) {
-        let s = 0;
-        for (let d = -r; d <= r; d++) {
-          let xx = x + d;
-          if (wrap) xx = ((xx % w) + w) % w; else xx = clamp(xx, 0, w - 1);
-          s += src[o + xx];
-        }
         tmp[o + x] = s * k;
+        s += at(x + r + 1) - at(x - r);
       }
     }
-    for (let y = 0; y < hgt; y++) {
-      for (let x = 0; x < w; x++) {
-        let s = 0;
-        for (let d = -r; d <= r; d++) s += tmp[clamp(y + d, 0, hgt - 1) * w + x];
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      const at = (yy) => tmp[clamp(yy, 0, hgt - 1) * w + x];
+      for (let d = -r; d <= r; d++) s += at(d);
+      for (let y = 0; y < hgt; y++) {
         out[y * w + x] = s * k;
+        s += at(y + r + 1) - at(y - r);
       }
     }
     return out;
@@ -80,18 +158,20 @@
     w[3] = (t3 - t2) * 0.5;
   }
 
-  const pause = () => new Promise((r) => setTimeout(r, 0));
+  // a yield to the page that background throttling of timers does not slow down
+  const chan = new MessageChannel(), waiting = [];
+  chan.port1.onmessage = () => { const r = waiting.shift(); if (r) r(); };
+  const pause = () => new Promise((r) => { waiting.push(r); chan.port2.postMessage(0); });
 
-  // opts: { ox, oy (map px at the top-left), Z (detail px per map px), W, H (detail px),
-  //         layer (ImageData of the season layer, map size, or null), tint ({color, k} or null),
-  //         token ({cancel}) }. Resolves to a canvas W x H, or null when cancelled.
-  async function render(opts) {
+  // One area: top-left at map px (ox, oy), Z detail px per map px, W x H detail px.
+  // Resolves to { canvas, id, alt, cls } or null when token.cancel was set.
+  async function renderArea(ox, oy, Z, W, H, token) {
     const TM = window.TerrainMap, L = TM && TM._lib;
     if (!L || !TM.lastHeights || !TM.lastDrawIds) return null;
-    const { ox, oy, Z, W, H, layer, tint, token } = opts;
     const n = TM.lastSize, nh = TM.lastHeight, sea = TM.lastSeaLevel;
     const h = TM.lastHeights, temp = TM.lastTemp, rain = TM.lastRain;
     const openSea = TM.lastOpenSea, lake = TM.lastLake, salty = TM.lastSalty, flat = TM.lastSaltFlat;
+    const small = TM.lastSmallLake || new Uint8Array(n * nh);
     const far = TM.lastFarDepth, ids = TM.lastDrawIds, seed = TM.lastSeed;
     const ds = TM.lastDesertStrength ?? 0.35;
     const zones = TM.lastMode !== 'height';
@@ -100,8 +180,15 @@
     const { wfbm, biomeId, zoneColors, ATLAS, reliefWash, SH_L } = L;
     const colors = zoneColors();
     const wd = worldData(TM);
+    const layer = state.layer, tint = state.tint;
 
-    const M = 2, Wm = W + 2 * M, Hm = H + 2 * M, Nm = Wm * Hm;
+    // the margin covers the blurs (heights, valleys) and the neighbours
+    const rS = Math.max(1, Math.round(Z * 0.6));
+    const vBlur = Math.max(1, 1.2 * px * Z);
+    const M = rS + 2;                         // around the tile, for the blurs and the neighbours
+    const Mc = M + Math.ceil(vBlur * 2.5);    // the river canvas also covers the valley blur
+    const Wc = W + 2 * Mc, Hc = H + 2 * Mc;
+    const Wm = W + 2 * M, Hm = H + 2 * M, Nm = Wm * Hm;
     let t0 = performance.now();
     const step = async () => {
       if (performance.now() - t0 > 12) { await pause(); t0 = performance.now(); }
@@ -109,59 +196,87 @@
     };
 
     // ---- rivers: sharp lines, and soft valleys along them ----
-    const riverMask = new Float32Array(Nm), valleyMask = new Float32Array(Nm);
+    let riverMask, valleyMask;
     {
       const cv = document.createElement('canvas');
-      cv.width = Wm; cv.height = Hm;
-      const g = cv.getContext('2d');
-      const paths = TM.lastRiverPaths || [];
+      cv.width = Wc; cv.height = Hc;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      const lines = riverLines(TM, wd, Z);
+      const x0 = ox - Mc / Z - 4, x1 = ox + (W + Mc) / Z + 4, y0 = oy - Mc / Z - 4, y1 = oy + (H + Mc) / Z + 4;
       const draw = (widthOf, blur) => {
-        g.clearRect(0, 0, Wm, Hm);
-        g.filter = blur ? `blur(${blur}px)` : 'none';
+        g.clearRect(0, 0, Wc, Hc);
         g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
-        const x0 = ox - M / Z, x1 = ox + (W + M) / Z, y0 = oy - M / Z, y1 = oy + (H + M) / Z;
-        for (const p of paths) {
-          if (p.length < 2) continue;
-          let minX = Infinity, maxX = -Infinity;
-          for (const q of p) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; }
+        for (const l of lines) {
+          if (l.y1 < y0 || l.y0 > y1) continue;
+          const p = l.p;
           for (const shift of [-n, 0, n]) {
-            if (maxX + shift < x0 - 4 || minX + shift > x1 + 4) continue;
+            if (l.x1 + shift < x0 || l.x0 + shift > x1) continue;
             for (let k = 1; k < p.length; k++) {
               const a = p[k - 1], b = p[k];
-              if (Math.max(a.y, b.y) < y0 - 4 || Math.min(a.y, b.y) > y1 + 4) continue;
+              const ax = a.x + shift, bx = b.x + shift;
+              if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(a.y, b.y) < y0 || Math.min(a.y, b.y) > y1) continue;
               g.lineWidth = widthOf(b.f);
               g.beginPath();
-              g.moveTo((a.x + shift - ox) * Z + M, (a.y - oy) * Z + M);
-              g.lineTo((b.x + shift - ox) * Z + M, (b.y - oy) * Z + M);
+              g.moveTo((ax - ox) * Z + Mc, (a.y - oy) * Z + Mc);
+              g.lineTo((bx - ox) * Z + Mc, (b.y - oy) * Z + Mc);
               g.stroke();
             }
           }
         }
-        const d = g.getImageData(0, 0, Wm, Hm).data;
-        const out = new Float32Array(Nm);
-        for (let i = 0; i < Nm; i++) out[i] = d[i * 4 + 3] / 255;
+        // the strokes, then for the valleys two box blurs (close to a Gaussian; the canvas
+        // blur filter is slow on a canvas that is read back), then the tile with its margin
+        const d = g.getImageData(0, 0, Wc, Hc).data;
+        let a = new Float32Array(Wc * Hc);
+        for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
+        if (blur) {
+          const r = Math.max(1, Math.round(blur * 1.2));
+          a = boxBlur(boxBlur(a, Wc, Hc, r, false), Wc, Hc, r, false);
+        }
+        const out = new Float32Array(Nm), o = Mc - M;
+        for (let y = 0; y < Hm; y++) out.set(a.subarray((y + o) * Wc + o, (y + o) * Wc + o + Wm), y * Wm);
         return out;
       };
       const grow = Math.pow(Z, RIVER_GROW);
-      riverMask.set(draw((f) => Math.max(1, (0.9 + 2.1 * f) * px * grow), 0));
-      valleyMask.set(draw((f) => (1.2 + 3 * f) * px * Z, Math.max(1, 1.2 * px * Z)));
+      // map rivers by their flow; small streams (f < 0) thinner, down to a hair
+      riverMask = draw((f) => Math.max(0.8, (f >= 0 ? 0.9 + 2.1 * f : 0.9 * (0.3 + 0.7 * (1 + f))) * px * grow), 0);
+      valleyMask = draw((f) => (f >= 0 ? 1.2 + 3 * f : 0.8 * (1 + f) + 0.4) * px * Z, vBlur);
     }
     if (await step()) return null;
+
+    // ---- the map's jag of zone borders, smooth at this scale: on a coarser lattice ----
+    const G = Math.max(1, Math.floor(Z / 3));
+    const gw = Math.ceil(Wm / G) + 2, gh = Math.ceil(Hm / G) + 2;
+    const jxG = new Float32Array(gw * gh), jyG = new Float32Array(gw * gh);
+    {
+      const jag = 3 * px, jagF = 1.6 * px; // as on the map (drawMap: BORDER_JAG)
+      for (let gy = 0; gy < gh; gy++) {
+        const cy = oy + (gy * G - M + 0.5) / Z - 0.5, vj = cy / (nh - 1);
+        for (let gx = 0; gx < gw; gx++) {
+          const cx = ox + (gx * G - M + 0.5) / Z - 0.5, uj = cx / n;
+          jxG[gy * gw + gx] = (wfbm(uj, vj, 30, seed + 9110, 2, 0.5) - 0.5) * 2 * jag
+            + (wfbm(uj, vj, 95, seed + 9111, 1, 0.5) - 0.5) * 2 * jagF;
+          jyG[gy * gw + gx] = (wfbm(uj, vj, 30, seed + 9120, 2, 0.5) - 0.5) * 2 * jag
+            + (wfbm(uj, vj, 95, seed + 9121, 1, 0.5) - 0.5) * 2 * jagF;
+        }
+      }
+    }
 
     // ---- pass 1: heights and the map fields at every detail pixel ----
     const hF = new Float32Array(Nm), hB = new Float32Array(Nm);
     const tB = new Float32Array(Nm), rB = new Float32Array(Nm);
     const seaW = new Float32Array(Nm), lakeW = new Float32Array(Nm), saltyW = new Float32Array(Nm);
     const flatW = new Float32Array(Nm), farW = new Float32Array(Nm), ampW = new Float32Array(Nm);
+    const smallW = new Float32Array(Nm);
     const cid = new Int16Array(Nm);
     const octs = Math.max(1, Math.ceil(Math.log2(DETAIL_TOP * Z / 1.5)));
     const s0 = Math.max(1, Math.round(nh / DETAIL_TOP));
     const meanD = 0.5 * (1 - Math.pow(0.5, octs));
-    const sJag = Math.max(1, Math.round(nh / 1.6)); // fine jag of zone borders, ~1.6 map px
-    const jag = 3 * px, jagF = 1.6 * px;            // as on the map (drawMap: BORDER_JAG)
+    const sJag = Math.max(1, Math.round(nh / 1.6)); // fine raggedness of zone borders
     const wx = new Float64Array(4), wy = new Float64Array(4);
     const col = new Int32Array(4), rowI = new Int32Array(4);
     const zc = new Int16Array(4), zw = new Float64Array(4);
+    let i00 = 0, i10 = 0, i01 = 0, i11 = 0, w00 = 0, w10 = 0, w01 = 0, w11 = 0;
+    const bil = (f) => f[i00] * w00 + f[i10] * w10 + f[i01] * w01 + f[i11] * w11;
 
     for (let y = 0; y < Hm; y++) {
       const Y = oy + (y - M + 0.5) / Z;
@@ -170,6 +285,7 @@
       for (let k = 0; k < 4; k++) rowI[k] = clamp(yi - 1 + k, 0, nh - 1) * n;
       const r0 = clamp(yi, 0, nh - 1) * n, r1 = clamp(yi + 1, 0, nh - 1) * n;
       const v = Y / nh, vj = cy / (nh - 1);
+      const gy = y / G, gyi = Math.floor(gy), gfy = gy - gyi;
       for (let x = 0; x < Wm; x++) {
         const X = ox + (x - M + 0.5) / Z;
         const cx = X - 0.5, xi = Math.floor(cx), fx = cx - xi;
@@ -180,11 +296,8 @@
           const ro = rowI[a];
           hb += wy[a] * (wx[0] * h[ro + col[0]] + wx[1] * h[ro + col[1]] + wx[2] * h[ro + col[2]] + wx[3] * h[ro + col[3]]);
         }
-        // bilinear corners
-        const c0 = col[1], c1 = col[2];
-        const i00 = r0 + c0, i10 = r0 + c1, i01 = r1 + c0, i11 = r1 + c1;
-        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-        const bil = (f) => f[i00] * w00 + f[i10] * w10 + f[i01] * w01 + f[i11] * w11;
+        i00 = r0 + col[1]; i10 = r0 + col[2]; i01 = r1 + col[1]; i11 = r1 + col[2];
+        w00 = (1 - fx) * (1 - fy); w10 = fx * (1 - fy); w01 = (1 - fx) * fy; w11 = fx * fy;
         const k = y * Wm + x;
         const slope = bil(wd.slope);
         const altB = Math.max(0, (hb - sea) / landRange);
@@ -199,27 +312,26 @@
         if (hb > sea) hf -= valleyMask[k] * VALLEY * amp; // the river's valley
         hF[k] = hf; hB[k] = hb; ampW[k] = amp;
         tB[k] = bil(temp); rB[k] = bil(rain);
-        seaW[k] = bil(openSea); lakeW[k] = bil(lake); saltyW[k] = bil(salty);
-        flatW[k] = bil(flat); farW[k] = bil(far);
+        seaW[k] = bil(wd.seaSoft); lakeW[k] = bil(lake); saltyW[k] = bil(salty);
+        flatW[k] = bil(flat); farW[k] = bil(far); smallW[k] = bil(small);
 
-        // the zone: the map's jag (drawMap: colour from a jittered point) moves the sample
-        // point; there the share of each zone among the 4 nearest cells, plus a fine noise
-        // per zone, picks the winner: smooth ragged borders instead of pixel steps
+        // the zone: the map's jag moves the sample point; there the share of each zone among
+        // the 4 nearest cells, plus a fine noise per zone, picks the winner (smooth ragged
+        // borders instead of pixel steps)
         if (seaW[k] < 0.999 || hf > sea) {
-          const uj = cx / n;
-          const jx = (wfbm(uj, vj, 30, seed + 9110, 2, 0.5) - 0.5) * 2 * jag
-            + (wfbm(uj, vj, 95, seed + 9111, 1, 0.5) - 0.5) * 2 * jagF;
-          const jy = (wfbm(uj, vj, 30, seed + 9120, 2, 0.5) - 0.5) * 2 * jag
-            + (wfbm(uj, vj, 95, seed + 9121, 1, 0.5) - 0.5) * 2 * jagF;
+          const gx = x / G, gxi = Math.floor(gx), gfx = gx - gxi, g0 = gyi * gw + gxi;
+          const jx = lerp(lerp(jxG[g0], jxG[g0 + 1], gfx), lerp(jxG[g0 + gw], jxG[g0 + gw + 1], gfx), gfy);
+          const jy = lerp(lerp(jyG[g0], jyG[g0 + 1], gfx), lerp(jyG[g0 + gw], jyG[g0 + gw + 1], gfx), gfy);
           const qx = cx + jx, qy = cy + jy;
           const qxi = Math.floor(qx), qyi = Math.floor(qy), qfx = qx - qxi, qfy = qy - qyi;
           const xa = ((qxi % n) + n) % n, xb = (xa + 1) % n;
           const ya = clamp(qyi, 0, nh - 1) * n, yb = clamp(qyi + 1, 0, nh - 1) * n;
           zc[0] = ids[ya + xa]; zc[1] = ids[ya + xb]; zc[2] = ids[yb + xa]; zc[3] = ids[yb + xb];
-          zw[0] = (1 - qfx) * (1 - qfy); zw[1] = qfx * (1 - qfy); zw[2] = (1 - qfx) * qfy; zw[3] = qfx * qfy;
           let id = 0;
           if (zc[0] === zc[1] && zc[0] === zc[2] && zc[0] === zc[3]) id = zc[0];
           else {
+            zw[0] = (1 - qfx) * (1 - qfy); zw[1] = qfx * (1 - qfy); zw[2] = (1 - qfx) * qfy; zw[3] = qfx * qfy;
+            const uj = cx / n;
             let best = -1;
             for (let a = 0; a < 4; a++) {
               const za = zc[a];
@@ -239,21 +351,34 @@
     }
 
     // smooth heights for the broad shading and the slopes
-    const rS = Math.max(1, Math.round(Z * 0.6));
     const hS = boxBlur(hF, Wm, Hm, rS, false);
     if (await step()) return null;
 
-    // ---- pass 2: what each pixel is (0 land, 1 sea, 2 lake) ----
+    // ---- pass 2: what each pixel is (0 land, 1 sea, 2 lake, 3 salt lake) ----
     const cls = new Uint8Array(Nm);
     const sEdge = Math.max(1, Math.round(nh / 1.3));
+    const sPond = Math.max(1, Math.round(nh / 1.5)); // lakes of about a map px
     const edgeNoise = (k) => {
       const x = k % Wm, y = (k / Wm) | 0;
       return wfbm((ox + (x - M + 0.5) / Z) / n, (oy + (y - M + 0.5) / Z) / nh, sEdge, seed + 9130, 2) - 0.5;
     };
+    const edge = (w, k) => w >= 0.98 || (w > 0.02 && w + edgeNoise(k) * 0.6 > 0.5);
     for (let k = 0; k < Nm; k++) {
-      if (hF[k] <= sea && seaW[k] > 0.02) { cls[k] = 1; continue; }
-      const lw = lakeW[k];
-      if (lw >= 0.98 || (lw > 0.02 && lw + edgeNoise(k) * 0.6 > 0.5)) cls[k] = 2;
+      if (hF[k] <= sea && seaW[k] > 0.2) { cls[k] = 1; continue; }
+      if (edge(lakeW[k], k)) { cls[k] = saltyW[k] > 0.5 ? 3 : 2; continue; }
+      if (Z >= 4 && hF[k] > sea) {
+        // small lakes of the map (too small to draw there), and lakes of a few km in wet flat
+        // country: blobs of noise, many more where it is cold (old glacier beds, as in
+        // Finland or Canada), none on slopes, salt flats or the river line
+        if (edge(smallW[k], k)) { cls[k] = 2; continue; }
+        if (rB[k] > POND_RAIN && flatW[k] < 0.02 && riverMask[k] < 0.3 && ampW[k] < POND_FLAT) {
+          const cold = clamp((0.5 - tB[k]) / 0.2, 0, 1), wet = clamp((rB[k] - POND_RAIN) / 0.35, 0, 1);
+          const thr = POND_THR - 0.07 * cold - 0.03 * wet + 0.08 * ampW[k] / POND_FLAT;
+          const x = k % Wm, y = (k / Wm) | 0;
+          const u = (ox + (x - M + 0.5) / Z) / n, v = (oy + (y - M + 0.5) / Z) / nh;
+          if (wfbm(u, v, sPond, seed + 9500, 3) > thr) cls[k] = 2;
+        }
+      }
     }
     if (await step()) return null;
 
@@ -271,7 +396,7 @@
     };
     const bands = ATLAS.depthBands;
     const ld = layer ? layer.data : null;
-    const fineId = new Int16Array(W * H), fineAlt = new Float32Array(W * H);
+    const idOut = new Uint8Array(W * H), altOut = new Uint8Array(W * H), clsOut = new Uint8Array(W * H);
 
     for (let y = 0; y < H; y++) {
       const Y = oy + (y + 0.5) / Z, v = Y / nh;
@@ -292,12 +417,13 @@
           const cc = bands[bi].c, cn = bands[Math.min(bi + 1, bands.length - 1)].c;
           const a = inBand * 0.18;
           r = lerp(cc[0], cn[0], a); g = lerp(cc[1], cn[1], a); b = lerp(cc[2], cn[2], a);
-        } else if (c === 2) {
-          const cc = saltyW[k] > 0.5 ? ATLAS.saltLake : ATLAS.lake;
+        } else if (c >= 2) {
+          const cc = c === 3 ? ATLAS.saltLake : ATLAS.lake;
           r = cc[0]; g = cc[1]; b = cc[2];
         } else {
           // the zone; mountains from the fine heights
-          let id = cid[k] || 7;
+          // land where the map has sea (a new islet, a ragged cape): the zone from the climate
+          let id = cid[k] || biomeId(Math.max(hF[k], sea + 1e-6), sea, tB[k], rB[k], ds, 0, false, 0.1);
           if (zones) {
             const gx = (hS[k + 1] - hS[k - 1]) * 0.5 * Z, gy = (hS[k + Wm] - hS[k - Wm]) * 0.5 * Z;
             const slope = Math.hypot(gx, gy) * px;
@@ -306,7 +432,7 @@
             const fid = biomeId(Math.max(hF[k], sea + 1e-6), sea, tF, rB[k], ds, slope, false, 0.1);
             if (MOUNTAIN_IDS.has(fid) || MOUNTAIN_IDS.has(id)) id = fid;
           }
-          fineId[y * W + x] = id;
+          idOut[y * W + x] = id;
           const cc = zones ? (colors[id] || ATLAS.lowland) : ATLAS.lowland;
           r = cc[0]; g = cc[1]; b = cc[2];
           const wash = reliefWash(alt) * (id === 6 ? 0.25 : 1);
@@ -315,8 +441,7 @@
           const s = clamp(1 + (sh - 1) * 0.9, 0.58, 1.2);
           r *= s; g *= s; b *= s;
           // salt flats
-          const fw = flatW[k];
-          if (fw > 0.02 && (fw >= 0.98 || fw + edgeNoise(k) * 0.6 > 0.5)) {
+          if (edge(flatW[k], k)) {
             const a = 0.55 + 0.4 * wfbm(u, v, 90, seed + 7717, 2);
             r = lerp(r, ATLAS.saltFlat[0], a); g = lerp(g, ATLAS.saltFlat[1], a); b = lerp(b, ATLAS.saltFlat[2], a);
           }
@@ -324,11 +449,12 @@
           const rv = riverMask[k] * 0.95;
           if (rv > 0) { r = lerp(r, ATLAS.river[0], rv); g = lerp(g, ATLAS.river[1], rv); b = lerp(b, ATLAS.river[2], rv); }
           // coastline: a thin dark line on the land side
-          const nb = [cls[k - 1], cls[k + 1], cls[k - Wm], cls[k + Wm]];
-          const coast = nb.includes(1) ? 0.8 : nb.includes(2) ? 0.55 : 0;
+          const n1 = cls[k - 1], n2 = cls[k + 1], n3 = cls[k - Wm], n4 = cls[k + Wm];
+          const coast = n1 === 1 || n2 === 1 || n3 === 1 || n4 === 1 ? 0.8 : n1 || n2 || n3 || n4 ? 0.55 : 0;
           if (coast) { r = lerp(r, ATLAS.coast[0], coast); g = lerp(g, ATLAS.coast[1], coast); b = lerp(b, ATLAS.coast[2], coast); }
         }
-        fineAlt[y * W + x] = c === 0 ? alt : c === 1 ? -1 : 0;
+        altOut[y * W + x] = Math.round(alt * 255);
+        clsOut[y * W + x] = c;
 
         // snow and ice of the season layer, with a crisp ragged edge
         if (ld) {
@@ -336,20 +462,19 @@
           const fx = cx - xi, fy = cy - yi;
           const xa = ((xi % n) + n) % n, xb = (xa + 1) % n;
           const ya = clamp(yi, 0, nh - 1), yb = clamp(yi + 1, 0, nh - 1);
-          const q = [(ya * n + xa) * 4, (ya * n + xb) * 4, (yb * n + xa) * 4, (yb * n + xb) * 4];
-          const w = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
-          let A = 0, aMax = 0, cr = 0, cg = 0, cb = 0;
-          for (let j = 0; j < 4; j++) {
-            const a = ld[q[j] + 3] / 255;
-            A += a * w[j];
-            if (a > aMax) aMax = a;
-            cr += ld[q[j]] * a * w[j]; cg += ld[q[j] + 1] * a * w[j]; cb += ld[q[j] + 2] * a * w[j];
-          }
-          if (aMax > 0.01 && A > 0.001) {
-            const edge = aMax >= 0.99 && A >= 0.99 ? 1 : clamp((A / aMax + edgeNoise(k) * 0.7 - 0.5) * 8 + 0.5, 0, 1);
-            const a = edge * aMax;
-            if (a > 0) {
-              r = lerp(r, cr / A, a); g = lerp(g, cg / A, a); b = lerp(b, cb / A, a);
+          const q0 = (ya * n + xa) * 4, q1 = (ya * n + xb) * 4, q2 = (yb * n + xa) * 4, q3 = (yb * n + xb) * 4;
+          const a0 = ld[q0 + 3], a1 = ld[q1 + 3], a2 = ld[q2 + 3], a3 = ld[q3 + 3];
+          if (a0 | a1 | a2 | a3) {
+            const e0 = (1 - fx) * (1 - fy) * a0 / 255, e1 = fx * (1 - fy) * a1 / 255;
+            const e2 = (1 - fx) * fy * a2 / 255, e3 = fx * fy * a3 / 255;
+            const A = e0 + e1 + e2 + e3, aMax = Math.max(a0, a1, a2, a3) / 255;
+            if (A > 0.001) {
+              const cr = (ld[q0] * e0 + ld[q1] * e1 + ld[q2] * e2 + ld[q3] * e3) / A;
+              const cg = (ld[q0 + 1] * e0 + ld[q1 + 1] * e1 + ld[q2 + 1] * e2 + ld[q3 + 1] * e3) / A;
+              const cb = (ld[q0 + 2] * e0 + ld[q1 + 2] * e1 + ld[q2 + 2] * e2 + ld[q3 + 2] * e3) / A;
+              const e = aMax >= 0.99 && A >= 0.99 ? 1 : clamp((A / aMax + edgeNoise(k) * 0.7 - 0.5) * 8 + 0.5, 0, 1);
+              const a = e * aMax;
+              if (a > 0) { r = lerp(r, cr, a); g = lerp(g, cg, a); b = lerp(b, cb, a); }
             }
           }
         }
@@ -363,29 +488,106 @@
       if ((y & 7) === 7 && await step()) return null;
     }
     ctx.putImageData(img, 0, 0);
-    // for the hover and the point summary: what the detail shows
-    last = { ox, oy, Z, W, H, id: fineId, alt: fineAlt, cls: (() => {
-      const c = new Uint8Array(W * H);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) c[y * W + x] = cls[(y + M) * Wm + x + M];
-      return c;
-    })(), heights: TM.lastHeights };
+    return { canvas: out, id: idOut, alt: altOut, cls: clsOut };
+  }
+
+  // ---------- Tiles: a fixed grid per level, kept, drawn one by one ----------
+  const state = { key: null, layer: null, tint: null, cache: new Map(), queue: [], running: null, onTile: null };
+
+  // a new world or another season layer / starlight: the kept tiles are of no use
+  function reset(layer, tint) {
+    if (state.running) state.running.cancel = true;
+    state.running = null;
+    state.cache.clear();
+    state.queue = [];
+    state.layer = layer || null;
+    state.tint = tint || null;
+    world = null;
+  }
+
+  // the level for a zoom (detail px per map px wanted), or 0 = no details
+  function level(z) {
+    if (z < 1.6) return 0;
+    let best = LEVELS[0];
+    for (const Z of LEVELS) if (Z <= z * 1.2) best = Z; // a bit coarser rather than slow
+    return best;
+  }
+
+  // tiles of level Z covering the map rectangle (x0, y0, w, h) (map px; x may pass the seam):
+  // [{ Z, tx, ty, x (map px of its left edge, unwrapped), y }]
+  function tilesFor(Z, x0, y0, w, h) {
+    const TM = window.TerrainMap, n = TM.lastSize, nh = TM.lastHeight;
+    const span = TILE / Z, cols = Math.ceil(n / span), rows = Math.ceil(nh / span);
+    const out = [];
+    const ty0 = clamp(Math.floor(y0 / span), 0, rows - 1), ty1 = clamp(Math.floor((y0 + h) / span), 0, rows - 1);
+    const tx0 = Math.floor(x0 / span), tx1 = Math.floor((x0 + w) / span);
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let t = tx0; t <= tx1; t++) {
+        const tx = ((t % cols) + cols) % cols;
+        out.push({ Z, tx, ty, x: Math.floor(t / cols) * n + tx * span, y: ty * span });
+      }
+    }
+    // the middle first
+    const cx = x0 + w / 2, cy = y0 + h / 2;
+    out.sort((a, b) => Math.hypot(a.x + span / 2 - cx, a.y + span / 2 - cy) - Math.hypot(b.x + span / 2 - cx, b.y + span / 2 - cy));
     return out;
   }
 
-  let last = null;
-  // What the detailed view shows at map point (X, Y) (map px, fractional), or null
-  function at(X, Y) {
-    const TM = window.TerrainMap;
-    if (!last || last.heights !== TM.lastHeights) return null;
-    const n = TM.lastSize;
-    let dx = (X - last.ox) * last.Z;
-    if (dx < 0) dx += n * last.Z;
-    if (dx >= n * last.Z) dx -= n * last.Z;
-    const x = Math.floor(dx), y = Math.floor((Y - last.oy) * last.Z);
-    if (x < 0 || y < 0 || x >= last.W || y >= last.H) return null;
-    const i = y * last.W + x;
-    return { id: last.id[i], alt: last.alt[i], cls: last.cls[i] };
+  const keyOf = (Z, tx, ty) => `${Z}/${tx}/${ty}`;
+  function get(Z, tx, ty) {
+    const k = keyOf(Z, tx, ty);
+    const e = state.cache.get(k);
+    if (e) { state.cache.delete(k); state.cache.set(k, e); } // most recent last
+    return e;
   }
 
-  window.MapDetail = { render, at, forget: () => { last = null; } };
+  // what is wanted now (the visible tiles, middle first); missing ones are drawn in the
+  // background and onTile() is called after each
+  function want(list, onTile) {
+    state.onTile = onTile;
+    state.queue = list.filter((t) => !state.cache.has(keyOf(t.Z, t.tx, t.ty)));
+    if (!state.running && state.queue.length) run();
+  }
+
+  async function run() {
+    while (state.queue.length) {
+      const t = state.queue.shift();
+      const k = keyOf(t.Z, t.tx, t.ty);
+      if (state.cache.has(k)) continue;
+      const token = { cancel: false };
+      state.running = token;
+      let e = null;
+      try {
+        // one detail px more on the right and bottom: neighbouring tiles overlap, no hairline
+        e = await renderArea(t.tx * TILE / t.Z, t.ty * TILE / t.Z, t.Z, TILE + 1, TILE + 1, token);
+      } catch (err) {
+        console.error('detail tile failed', err);
+      }
+      if (token.cancel) return; // reset() started afresh
+      state.running = null;
+      if (!e) continue;
+      state.cache.set(k, e);
+      while (state.cache.size > TILE_KEEP) state.cache.delete(state.cache.keys().next().value);
+      if (state.onTile) state.onTile();
+      await pause();
+    }
+    state.running = null;
+  }
+
+  // What the detailed view shows at map point (X, Y) at level Z: { id, alt, cls } or null
+  function at(X, Y, Z) {
+    const TM = window.TerrainMap;
+    if (!Z || !TM.lastSize) return null;
+    const n = TM.lastSize, span = TILE / Z, cols = Math.ceil(n / span);
+    const Xw = ((X % n) + n) % n;
+    const tx = Math.floor(Xw / span) % cols, ty = Math.floor(Y / span);
+    const e = state.cache.get(keyOf(Z, tx, ty));
+    if (!e) return null;
+    const x = Math.floor((Xw - tx * span) * Z), y = Math.floor((Y - ty * span) * Z);
+    if (x < 0 || y < 0 || x > TILE || y > TILE) return null;
+    const i = y * (TILE + 1) + x;
+    return { id: e.id[i], alt: e.alt[i] / 255, cls: e.cls[i] };
+  }
+
+  window.MapDetail = { TILE, level, tilesFor, get, want, reset, at };
 })();

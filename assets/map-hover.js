@@ -64,8 +64,13 @@
     return color ? { color, label: t('biome.' + id), level: levelText(TM, i, false) } : null;
   }
 
-  // a land pixel of the detailed view
-  function detailZone(TM, d) {
+  // a pixel of the detailed view: its own water (a new islet, a small lake, a ragged coast)
+  // and its own mountain zones; ice and salt flats of the map stay as they are
+  function detailZone(TM, d, x, y) {
+    const i = y * TM.lastSize + x;
+    if ((TM.lastIce && TM.lastIce[i]) || (d.cls === 0 && TM.lastSaltFlat && TM.lastSaltFlat[i])) return zoneAt(x, y);
+    if (d.cls === 1) return { color: TM.atlas.depthBands[1].c, label: t('legend.sea'), level: '' };
+    if (d.cls >= 2) return { color: d.cls === 3 ? TM.atlas.saltLake : TM.atlas.lake, label: t(d.cls === 3 ? 'legend.saltLake' : 'legend.lake'), level: '' };
     const color = (TM.zoneColor && TM.zoneColor(d.id)) || TM.biomeColors[d.id];
     let steps = 0;
     for (const level of TM.atlas.layers) if (d.alt >= level) steps++;
@@ -99,8 +104,8 @@
     if (y < 0 || y >= nh) return hide();
 
     // zoomed in: the detailed view (map-detail.js) has its own heights and mountain zones
-    const d = !TM.pick && window.MapDetail ? MapDetail.at(view.ox + cx / view.scale, view.oy + cy / view.scale) : null;
-    const z = d && d.cls === 0 ? detailZone(TM, d) : zoneAt(x, y);
+    const d = !TM.pick && window.MapDetail ? MapDetail.at(view.ox + cx / view.scale, view.oy + cy / view.scale, view.detail) : null;
+    const z = d ? detailZone(TM, d, x, y) : zoneAt(x, y);
     if (!z) return hide();
 
     tip.innerHTML = `<span class="map-tip__swatch" style="background:${rgb(z.color)}"></span>${escapeHtml(z.label)}`

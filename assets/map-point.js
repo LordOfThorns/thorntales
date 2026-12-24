@@ -395,9 +395,11 @@
     const id = TM.lastBiomeIds[i];
     const salty = TM.lastSalty && TM.lastSalty[i];
     // zoomed in: the detailed view (map-detail.js) has its own heights and mountain zones
-    const d = fx != null && window.MapDetail ? MapDetail.at(fx, fy) : null;
+    const d = fx != null && window.MapDetail ? MapDetail.at(fx, fy, TM.view && TM.view.detail) : null;
     const dl = d && d.cls === 0 && !c.isSea && !c.isLake ? d : null;
     const name = c.isSea ? t('legend.sea') : c.isLake ? t(salty ? 'legend.saltLake' : 'legend.lake')
+      : d && d.cls >= 2 ? t(d.cls === 3 ? 'legend.saltLake' : 'legend.lake') // a small lake of the detailed view
+      : d && d.cls === 1 ? t('legend.sea')
       : TM.lastSaltFlat && TM.lastSaltFlat[i] ? t('legend.saltFlat')
       : t('biome.' + (dl ? dl.id : id));
     // a basin below the sea (its real depth is kept, the sums use a hollow just above it)
