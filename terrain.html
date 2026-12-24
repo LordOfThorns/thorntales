@@ -10,7 +10,7 @@
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="nav.mapGen">Генератор карт · Thorntales</title>
-  <link rel="stylesheet" href="/assets/style.css?v=89" />
+  <link rel="stylesheet" href="/assets/style.css?v=90" />
 </head>
 <body data-page="mapGen">
   <main class="wrap map-page">
@@ -251,6 +251,7 @@
     <div class="map-block">
       <div class="map-stage">
         <canvas id="map"></canvas>
+        <p class="map-empty" id="mapEmpty" data-i18n="terrain.empty">Карта пока не сгенерирована</p>
         <div class="map-loading" id="mapLoading" hidden>
           <span class="map-loading__spin" aria-hidden="true"></span>
           <span class="map-loading__text" data-i18n="terrain.drawing">Рисую карту…</span>
@@ -272,14 +273,14 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=54"></script>
+  <script src="/assets/i18n.js?v=55"></script>
   <script src="/assets/layout.js?v=7"></script>
   <script src="/assets/terrain-map.js?v=62"></script>
   <script src="/assets/map-legend.js?v=8"></script>
   <script src="/assets/map-hover.js?v=9"></script>
   <script src="/assets/planet-system.js?v=2"></script>
   <script src="/assets/map-sketch.js?v=3"></script>
-  <script src="/assets/terrain-page.js?v=16"></script>
+  <script src="/assets/terrain-page.js?v=17"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
 </body>

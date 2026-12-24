@@ -75,6 +75,7 @@
   function generate() {
     if (busy) return; // a map is being drawn: impatient clicks change nothing
     const opts = settings();
+    $('mapEmpty')?.remove(); // the note in the empty window goes with the first map
     setBusy(true);
     // let the browser paint the spinner before the heavy work blocks the page
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
