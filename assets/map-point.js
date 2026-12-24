@@ -505,6 +505,7 @@
   });
   canvas.addEventListener('pointerup', (e) => {
     if (!down) return;
+    if (window.MapPolitical && MapPolitical.active()) { down = null; return; } // drawing, not asking
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     const quick = performance.now() - down.at < 600;
     down = null;

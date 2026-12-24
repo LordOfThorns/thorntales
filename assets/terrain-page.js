@@ -89,6 +89,7 @@
         if (window.MapLegend) MapLegend.render(opts.mode);
         if (window.MapPoint) MapPoint.reset(); // a new world: the old point summary is gone
         if (window.MapSketch) MapSketch.mapDrawn(work);
+        if (window.MapPolitical) MapPolitical.mapDrawn();
       } catch (e) {
         console.error('map failed', e);
       }
@@ -180,6 +181,7 @@
       TerrainMap.lastIce = null;
     }
     base = shown;
+    TerrainMap.shown = shown; // the picture for the political map's download
     texDirty = true;
     if (window.MapDetail) MapDetail.reset(layerData, tintNow); // the kept tiles are of another picture
     draw();
@@ -206,9 +208,12 @@
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(base, -ox, -oy);
-    if (n - ox < viewW) ctx.drawImage(base, n - ox, -oy); // the part past the seam
-    drawDetail(ctx, viewW, viewH);
+    // the political map may put a plain picture in place of the generated one
+    const pic = (window.MapPolitical && MapPolitical.base()) || base;
+    ctx.drawImage(pic, -ox, -oy, n, nh);
+    if (n - ox < viewW) ctx.drawImage(pic, n - ox, -oy, n, nh); // the part past the seam
+    if (!(window.MapPolitical && MapPolitical.hideDetail())) drawDetail(ctx, viewW, viewH);
+    if (window.MapPolitical) MapPolitical.draw(ctx, { ox, oy, scale, dpr, viewW, viewH });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScale(ctx, nh);
     TerrainMap.view = { ox, oy, scale, detail: detailLevel() };
@@ -553,13 +558,27 @@
   grip.addEventListener('pointercancel', endSizing);
 
   let drag = null;
+  // the political map's tools take the pointer instead of dragging (map-political.js)
+  let polDown = false;
+  const pol = () => !globe && window.MapPolitical && MapPolitical.active();
+  const polAt = (type, e) => {
+    const r = canvas.getBoundingClientRect();
+    return MapPolitical.pointer(type, e, ox + (e.clientX - r.left) / scale, oy + (e.clientY - r.top) / scale);
+  };
+  addEventListener('terrain-redraw', () => requestAnimationFrame(draw));
   canvas.addEventListener('pointerdown', (e) => {
     if (busy || !base || e.button !== 0) return;
+    if (pol() && polAt('down', e)) {
+      polDown = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not a real pointer */ }
+      return;
+    }
     drag = { x: e.clientX, y: e.clientY, ox, oy, lon: gLon, tilt: gTilt };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not a real pointer */ }
     canvas.classList.add('is-dragging');
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (polDown) { polAt('move', e); return; }
     if (!drag) return;
     if (globe) {
       // the point under the pointer follows it: one disc radius of travel = one radian
@@ -573,7 +592,10 @@
     }
     draw();
   });
-  const stop = () => { drag = null; canvas.classList.remove('is-dragging'); };
+  const stop = (e) => {
+    if (polDown) { polDown = false; polAt('up', e); }
+    drag = null; canvas.classList.remove('is-dragging');
+  };
   canvas.addEventListener('pointerup', stop);
   canvas.addEventListener('pointercancel', stop);
   // keyboard: the map can be focused and moved with the arrow keys

@@ -10,7 +10,7 @@
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="nav.mapGen">Генератор карт · Thorntales</title>
-  <link rel="stylesheet" href="/assets/style.css?v=97" />
+  <link rel="stylesheet" href="/assets/style.css?v=98" />
 </head>
 <body data-page="mapGen">
   <main class="wrap map-page">
@@ -269,6 +269,51 @@
           <button class="btn btn--ghost" type="button" id="zoomToggle" data-i18n="terrain.zoomOut">Весь мир</button>
         </span>
       </div>
+      <section class="sketch-box pol-box" id="polBox" aria-labelledby="polTitle">
+        <div class="planet-head">
+          <h2 class="planet-title" id="polTitle" data-i18n="pol.title">Политическая карта</h2>
+          <label class="planet-check sketch-on"><input type="checkbox" id="polOn"> <span data-i18n="pol.on">рисовать границы, страны и подписи</span></label>
+        </div>
+        <div class="sketch-body" id="polBody" hidden>
+          <p class="sketch-hint" data-i18n="pol.hint">Над морем границы не видны, так что их можно вести с запасом; концы линии прилипают к соседней границе.</p>
+          <div class="sketch-tools">
+            <span class="sketch-brushes" role="group" data-i18n-attr="aria-label:pol.tools">
+              <button class="btn btn--ghost sketch-brush" type="button" data-ptool="move" data-i18n="pol.move">Двигать</button>
+              <button class="btn btn--ghost sketch-brush is-on" type="button" data-ptool="border" data-i18n="pol.border">Граница</button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-ptool="fill" data-i18n="pol.fill">Заливка</button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-ptool="label" data-i18n="pol.label">Надпись</button>
+              <button class="btn btn--ghost sketch-brush" type="button" data-ptool="erase" data-i18n="sketch.erase">Ластик</button>
+            </span>
+            <span class="sketch-acts">
+              <button class="btn btn--ghost" type="button" id="polUndo" data-i18n="sketch.undo">Отменить</button>
+              <button class="btn btn--ghost" type="button" id="polClear" data-i18n="sketch.clear">Очистить</button>
+            </span>
+          </div>
+          <div class="sketch-tools pol-row" id="polFillRow" hidden>
+            <span class="pol-palette" id="polPalette"></span>
+            <label class="sketch-size"><span data-i18n="pol.own">Свой цвет</span> <input type="color" id="polColour" value="#c9a66b"></label>
+          </div>
+          <div class="sketch-tools pol-row" id="polLabelRow" hidden>
+            <input class="input pol-text" id="polText" type="text" maxlength="60" data-i18n-attr="placeholder:pol.textPh" placeholder="Текст подписи, потом щелчок по карте">
+            <label class="sketch-size"><span data-i18n="sketch.size">Размер</span> <input class="map-slider" id="polSize" type="range" min="0" max="100" step="1" value="65"></label>
+            <label class="sketch-size"><span data-i18n="pol.angle">Наклон</span> <input class="map-slider" id="polAngle" type="range" min="-90" max="90" step="1" value="0"></label>
+            <button class="btn btn--ghost" type="button" id="polDelLabel" disabled data-i18n="pol.delLabel">Удалить подпись</button>
+          </div>
+          <div class="sketch-tools">
+            <span class="sketch-checks pol-layers">
+              <label class="planet-check"><input type="checkbox" id="polZones" checked> <span data-i18n="pol.zones">Природные зоны и рельеф карты</span></label>
+              <label class="planet-check"><input type="checkbox" id="polRelief" checked> <span data-i18n="pol.relief">Тени рельефа</span></label>
+              <label class="planet-check"><input type="checkbox" id="polRivers" checked> <span data-i18n="pol.rivers">Реки</span></label>
+            </span>
+            <span class="sketch-acts">
+              <button class="btn btn--ghost" type="button" id="polPng" data-i18n="pol.png">Скачать картинку</button>
+              <button class="btn btn--ghost" type="button" id="polSave" data-i18n="sketch.save">Сохранить в файл</button>
+              <button class="btn btn--ghost" type="button" id="polLoad" data-i18n="sketch.load">Открыть файл</button>
+              <input type="file" id="polFile" accept=".json,application/json" hidden>
+            </span>
+          </div>
+        </div>
+      </section>
       <section class="map-point" id="mapPoint" aria-live="polite" hidden></section>
       <section class="legend" id="legend" aria-live="polite"></section>
     </div>
@@ -283,16 +328,17 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=69"></script>
+  <script src="/assets/i18n.js?v=70"></script>
   <script src="/assets/layout.js?v=7"></script>
   <script src="/assets/terrain-map.js?v=98"></script>
   <script src="/assets/map-legend.js?v=12"></script>
-  <script src="/assets/map-point.js?v=14"></script>
+  <script src="/assets/map-point.js?v=15"></script>
   <script src="/assets/map-hover.js?v=14"></script>
   <script src="/assets/planet-system.js?v=2"></script>
   <script src="/assets/map-sketch.js?v=3"></script>
+  <script src="/assets/map-political.js?v=7"></script>
   <script src="/assets/map-detail.js?v=29"></script>
-  <script src="/assets/terrain-page.js?v=22"></script>
+  <script src="/assets/terrain-page.js?v=23"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
   <script src="/assets/map-algorithms.js?v=9"></script>
