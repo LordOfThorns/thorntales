@@ -2327,10 +2327,12 @@ function sampleHeightNearest(h, n, u, v) {
 
   // Transition belts between zones. On Earth a desert does not meet a dense forest:
   // between them lie savanna, steppe or shrubs; and lowland ice gives way to tundra
-  // before the taiga. Forest cells within `r` px of a desert become the open zone that
-  // fits their climate; forest cells near lowland ice become tundra.
-  function addTransitions(ids, h, n, seaLevel, r) {
-    const N = ids.length;
+  // before the taiga. Forest cells within about `r` px of a desert become the open zone
+  // that fits their climate; forest cells near lowland ice become tundra. The width of a
+  // belt wanders with noise (0.45r..1.55r), so its edge is not the straight sides of the
+  // diamonds a distance in cells draws.
+  function addTransitions(ids, h, n, seaLevel, r, seed) {
+    const N = ids.length, nh = N / n;
     const desert = new Uint8Array(N), ice = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
       const id = ids[i];
@@ -2338,12 +2340,18 @@ function sampleHeightNearest(h, n, u, v) {
       // ice low down = polar ice cap (ice on high mountains already has rock and meadows around it)
       else if (id === BIOME.SNOW && (h[i] - seaLevel) / (1 - seaLevel + 1e-9) < 0.45) ice[i] = 1;
     }
-    const toDesert = bfsDistance(desert, n, r);
-    const toIce = bfsDistance(ice, n, r);
+    const rMax = Math.ceil(r * 1.55);
+    const toDesert = bfsDistance(desert, n, rMax);
+    const toIce = bfsDistance(ice, n, rMax);
+    const sC = Math.max(1, Math.round(nh / (r * 2.5))), sF = Math.max(1, Math.round(nh / (r * 0.8)));
     for (let i = 0; i < N; i++) {
+      const dI = toIce[i], dD = toDesert[i];
+      if (dI <= 0 && dD <= 0) continue;
+      const u = (i % n) / n, v = ((i / n) | 0) / nh;
+      const reach = r * (0.45 + 0.8 * wfbm(u, v, sC, seed + 6101, 2) + 0.3 * wfbm(u, v, sF, seed + 6102, 2));
       const id = ids[i];
-      const nearIce = toIce[i] > 0;
-      const nearDesert = toDesert[i] > 0;
+      const nearIce = dI > 0 && dI <= reach;
+      const nearDesert = dD > 0 && dD <= reach;
       if (nearIce && (id === BIOME.TAIGA || id === BIOME.TEMPERATE_FOREST || id === BIOME.WET_TEMPERATE)) {
         ids[i] = BIOME.TUNDRA;
       } else if (nearDesert) {
@@ -2883,6 +2891,7 @@ const BIOME = {
 // plateaus can stay dry, like Tibet or the Altiplano.
 const MOUNTAIN_WET = 0.55;  // extra effective moisture on a strongly raised slope
 const RISE_FULL = 0.22;     // height above the surroundings (share of land range) for full effect
+const ZONE_WARP = 14;        // the rain for choosing zones is read up to ~this/3 px aside (at 768)
 
 // slope: height difference to neighbours (height units per pixel at 768)
 // wet: the cell is on a big, slow river or by a lake (flat, lots of water)
@@ -3291,6 +3300,7 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	const hFloor = new Float32Array(n * nh);
 	for (let i = 0; i < hFloor.length; i++) hFloor[i] = Math.max(h[i], seaLevel);
 	const hRegion = blurred(hFloor, n, Math.max(4, Math.round(32 * slopeScale)));
+	const zoneBendS = Math.max(1, Math.round(nh / 20)), zoneWarp = ZONE_WARP * slopeScale;
 	const landRange = 1 - seaLevel + 1e-9;
 	for (let y = 0; y < nh; y++) {
 	  for (let x = 0; x < n; x++) {
@@ -3300,11 +3310,17 @@ function smoothBiomeIds(ids, h, n, seaLevel, iterations) {
 	    const slope = Math.hypot(h[idx(xp, y, n)] - h[idx(xm, y, n)], h[idx(x, yp, n)] - h[idx(x, ym, n)]) * 0.5 * slopeScale;
 	    const wet = nearRiver[i] > 0.05 && slope < 0.012;
 	    const rise = (h[i] - hRegion[i]) / landRange;
-	    biomeIds[i] = biomeId(h[i], seaLevel, temp[i], rain[i], desertStrength, slope, wet, rise);
+	    // the rain fronts follow the wind belts and the coarse wind grid: long straight
+	    // lines. For choosing the zone the rain is read a few px aside (a smooth noisy
+	    // shift), which bends them; rivers and the climate keep the real rain
+	    const wx = (wfbm(x / n, y / nh, zoneBendS, seed + 6201, 2) - 0.5) * 2 * zoneWarp;
+	    const wy = (wfbm(x / n, y / nh, zoneBendS, seed + 6202, 2) - 0.5) * 2 * zoneWarp;
+	    const rz = rain[idx(wrapX(Math.round(x + wx), n), Math.max(0, Math.min(nh - 1, Math.round(y + wy))), n)];
+	    biomeIds[i] = biomeId(h[i], seaLevel, temp[i], rz, desertStrength, slope, wet, rise);
 	  }
 	}
 	// savanna / steppe / shrubs between deserts and forests, tundra between ice and forest
-	addTransitions(biomeIds, h, n, seaLevel, Math.max(4, Math.round(11 * slopeScale)));
+	addTransitions(biomeIds, h, n, seaLevel, Math.max(4, Math.round(11 * slopeScale)), seed);
 	smoothBiomeIds(biomeIds, h, n, seaLevel, 2);
 
 	window.TerrainMap.lastMode = mode;

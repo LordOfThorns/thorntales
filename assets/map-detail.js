@@ -59,7 +59,12 @@
     // open sea, softened: its edge is a smooth line, not the steps of the map cells
     const os = Float32Array.from(TM.lastOpenSea);
     const seaSoft = boxBlur(boxBlur(os, n, nh, 1, true), n, nh, 1, true);
-    world = { h, paths: TM.lastRiverPaths, slope: boxBlur(s, n, nh, 2, true), seaSoft, lines: {} };
+    // lakes, small lakes and salt flats softened the same way (no squares of cells at the edge)
+    const soft = (m) => boxBlur(boxBlur(Float32Array.from(m), n, nh, 1, true), n, nh, 1, true);
+    world = {
+      h, paths: TM.lastRiverPaths, slope: boxBlur(s, n, nh, 2, true), seaSoft, lines: {},
+      lake: soft(TM.lastLake), small: soft(TM.lastSmallLake || new Uint8Array(n * nh)), flat: soft(TM.lastSaltFlat),
+    };
     return world;
   }
 
@@ -98,7 +103,7 @@
         const w = (wfbm(x / n, y / nh, Math.round(nh / 8), seed + 9400, 2) - 0.5) * 3 * taper;
         x -= dy / len * w; y += dx / len * w;
       }
-      out.push({ x, y, f: q[k].f });
+      out.push({ x, y, f: q[k].f, t: Math.min(1, k / 14) }); // t: the stream grows from its source
     }
     if (out[out.length - 1] !== q[last]) out.push(q[last]);
     return out;
@@ -147,6 +152,25 @@
       }
     }
     return out;
+  }
+
+  // the zone of the nearest land cell, in rings up to 4 cells out (0 if none)
+  function nearestLand(ids, n, nh, x, y) {
+    for (let r = 1; r <= 4; r++) {
+      let best = 0, bd = Infinity;
+      for (let dy = -r; dy <= r; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= nh) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const id = ids[yy * n + (((x + dx) % n) + n) % n];
+          const d = dx * dx + dy * dy;
+          if (id && d < bd) { bd = d; best = id; }
+        }
+      }
+      if (best) return best;
+    }
+    return 0;
   }
 
   // Catmull-Rom weights
@@ -215,7 +239,7 @@
               const a = p[k - 1], b = p[k];
               const ax = a.x + shift, bx = b.x + shift;
               if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(a.y, b.y) < y0 || Math.min(a.y, b.y) > y1) continue;
-              g.lineWidth = widthOf(b.f);
+              g.lineWidth = widthOf(b.f) * (b.t ?? 1);
               g.beginPath();
               g.moveTo((ax - ox) * Z + Mc, (a.y - oy) * Z + Mc);
               g.lineTo((bx - ox) * Z + Mc, (b.y - oy) * Z + Mc);
@@ -272,6 +296,7 @@
     const s0 = Math.max(1, Math.round(nh / DETAIL_TOP));
     const meanD = 0.5 * (1 - Math.pow(0.5, octs));
     const sJag = Math.max(1, Math.round(nh / 1.6)); // fine raggedness of zone borders
+    const sJagC = Math.max(1, Math.round(nh / 4));  // ... and coarser bends
     const wx = new Float64Array(4), wy = new Float64Array(4);
     const col = new Int32Array(4), rowI = new Int32Array(4);
     const zc = new Int16Array(4), zw = new Float64Array(4);
@@ -312,8 +337,8 @@
         if (hb > sea) hf -= valleyMask[k] * VALLEY * amp; // the river's valley
         hF[k] = hf; hB[k] = hb; ampW[k] = amp;
         tB[k] = bil(temp); rB[k] = bil(rain);
-        seaW[k] = bil(wd.seaSoft); lakeW[k] = bil(lake); saltyW[k] = bil(salty);
-        flatW[k] = bil(flat); farW[k] = bil(far); smallW[k] = bil(small);
+        seaW[k] = bil(wd.seaSoft); lakeW[k] = bil(wd.lake); saltyW[k] = bil(salty);
+        flatW[k] = bil(wd.flat); farW[k] = bil(far); smallW[k] = bil(wd.small);
 
         // the zone: the map's jag moves the sample point; there the share of each zone among
         // the 4 nearest cells, plus a fine noise per zone, picks the winner (smooth ragged
@@ -339,11 +364,13 @@
               let m = 0, seen = false;
               for (let b = 0; b < 4; b++) { if (zc[b] === za) { if (b < a) seen = true; m += zw[b]; } }
               if (seen) continue;
-              m += (wfbm(uj, vj, sJag, seed + 9112 + za * 37, 2) - 0.5) * 0.9;
+              m += (wfbm(uj, vj, sJag, seed + 9112 + za * 37, 2) - 0.5) * 0.9
+                + (wfbm(uj, vj, sJagC, seed + 9113 + za * 37, 2) - 0.5) * 1.6; // bends of a few cells
               if (m > best) { best = m; id = za; }
             }
           }
-          if (!id) id = Math.max(ids[i00], ids[i10], ids[i01], ids[i11]);
+          // land where the map has water (a lake or sea cell): the zone of the nearest land cell
+          if (!id) id = nearestLand(ids, n, nh, Math.round(cx), Math.round(cy));
           cid[k] = id;
         }
       }
@@ -357,12 +384,15 @@
     // ---- pass 2: what each pixel is (0 land, 1 sea, 2 lake, 3 salt lake) ----
     const cls = new Uint8Array(Nm);
     const sEdge = Math.max(1, Math.round(nh / 1.3));
+    const sEdgeC = Math.max(1, Math.round(nh / 3.5));
     const sPond = Math.max(1, Math.round(nh / 1.5)); // lakes of about a map px
     const edgeNoise = (k) => {
       const x = k % Wm, y = (k / Wm) | 0;
-      return wfbm((ox + (x - M + 0.5) / Z) / n, (oy + (y - M + 0.5) / Z) / nh, sEdge, seed + 9130, 2) - 0.5;
+      const u = (ox + (x - M + 0.5) / Z) / n, v = (oy + (y - M + 0.5) / Z) / nh;
+      // bays and points of a few map px, and a finer fray
+      return (wfbm(u, v, sEdgeC, seed + 9131, 2) - 0.5) * 1.5 + (wfbm(u, v, sEdge, seed + 9130, 2) - 0.5) * 0.6;
     };
-    const edge = (w, k) => w >= 0.98 || (w > 0.02 && w + edgeNoise(k) * 0.6 > 0.5);
+    const edge = (w, k) => w >= 0.98 || (w > 0.02 && w + edgeNoise(k) > 0.5);
     for (let k = 0; k < Nm; k++) {
       if (hF[k] <= sea && seaW[k] > 0.2) { cls[k] = 1; continue; }
       if (edge(lakeW[k], k)) { cls[k] = saltyW[k] > 0.5 ? 3 : 2; continue; }
@@ -472,7 +502,7 @@
               const cr = (ld[q0] * e0 + ld[q1] * e1 + ld[q2] * e2 + ld[q3] * e3) / A;
               const cg = (ld[q0 + 1] * e0 + ld[q1 + 1] * e1 + ld[q2 + 1] * e2 + ld[q3 + 1] * e3) / A;
               const cb = (ld[q0 + 2] * e0 + ld[q1 + 2] * e1 + ld[q2 + 2] * e2 + ld[q3 + 2] * e3) / A;
-              const e = aMax >= 0.99 && A >= 0.99 ? 1 : clamp((A / aMax + edgeNoise(k) * 0.7 - 0.5) * 8 + 0.5, 0, 1);
+              const e = aMax >= 0.99 && A >= 0.99 ? 1 : clamp((A / aMax + edgeNoise(k) * 0.35 - 0.5) * 8 + 0.5, 0, 1);
               const a = e * aMax;
               if (a > 0) { r = lerp(r, cr, a); g = lerp(g, cg, a); b = lerp(b, cb, a); }
             }
