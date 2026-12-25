@@ -81,7 +81,7 @@
     blur3(lk, n, nh, true); // rounds the corners of lakes (1-2-1: one-cell lakes stay, read at 0.6)
     world = { n, nh, h, sea, lk, sReg, shade, seed: TM.lastSeed };
     world.dispMask = maskOf(sReg, RES, lk);
-    world.regMask = maskOf(sReg, RES);
+    world.regMask = world.dispMask; // lakes part countries like the sea
     world.maskCv = alphaCanvas(world.dispMask, n * RES, nh * RES);
     world.plainCv = null;
     rebuild();
