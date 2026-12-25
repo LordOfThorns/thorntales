@@ -909,7 +909,7 @@ footer.wrap.bottom{
 /* the map window takes the whole width of a wide screen; the rest stays a readable column */
 .wrap.map-page{ max-width: 1680px; }
 .map-page > .crumbs, .map-page > .top, .map-page > .map-panel, .map-page > .bottom,
-.map-page .map-tools, .map-page .legend, .map-page .map-point{ max-width: 948px; margin-left: auto; margin-right: auto; }
+.map-page .map-tools, .map-page .legend, .map-page .map-point, .map-page .pol-box{ max-width: 948px; margin-left: auto; margin-right: auto; }
 .map-tools{ display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .map-tools .map-hint{ margin: 4px 0 0; }
 .map-tools .btn{ flex: none; padding: 6px 12px; font-size: 13px; }
