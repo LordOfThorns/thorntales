@@ -213,10 +213,44 @@
       ['Fenster', 'окно|window'], ['Buch', 'книга|book'], ['Messer', 'нож|knife'], ['Haus', 'дом|house'],
       ['Brot', 'хлеб|bread'], ['Auto', 'машина|car'], ['Bett', 'кровать|bed'], ['Wasser', 'вода|water']]],
   ];
+  // Vegetables and fruit in pictures (drawn here as small SVGs); a 4th element true = picture + word halves
+  const PICS = {
+    tomato: '<circle cx="50" cy="56" r="32" fill="#e0412f"/><ellipse cx="38" cy="46" rx="8" ry="5" fill="#f07a68" opacity=".7"/><path d="M50 26l5 8 9-3-6 7 8 4-10 1-1 8-5-7-5 7-1-8-10-1 8-4-6-7 9 3z" fill="#3c8a3a"/><path d="M50 27v-9" stroke="#3c8a3a" stroke-width="3" stroke-linecap="round"/>',
+    cucumber: '<g transform="rotate(-35 50 50)"><rect x="12" y="38" width="76" height="25" rx="12.5" fill="#3f8f3a"/><rect x="18" y="42" width="64" height="6" rx="3" fill="#6cb75a" opacity=".6"/><g fill="#2c6b2a"><circle cx="28" cy="56" r="1.8"/><circle cx="42" cy="52" r="1.8"/><circle cx="56" cy="57" r="1.8"/><circle cx="70" cy="52" r="1.8"/></g></g>',
+    carrot: '<path d="M64 28c8 4 12 12 8 18L26 86c-3 3-7 0-5-4L54 30c3-4 6-4 10-2z" fill="#f08a24"/><path d="M40 60l8 3M49 47l7 3M32 73l6 2" stroke="#c96a12" stroke-width="2" stroke-linecap="round"/><path d="M66 30c2-10 8-16 16-18M66 30c6-6 14-8 22-6M66 30c-2-8 0-16 6-20" stroke="#3c8a3a" stroke-width="4" stroke-linecap="round" fill="none"/>',
+    onion: '<path d="M50 22c4 8 30 22 30 42 0 14-14 22-30 22S20 78 20 64c0-20 26-34 30-42z" fill="#b9658a"/><path d="M50 26c-6 14-14 26-14 40s6 18 14 20M50 26c6 14 14 26 14 40s-6 18-14 20" stroke="#8e4468" stroke-width="2" fill="none"/><path d="M50 22c-2-6 0-12 4-16" stroke="#6aa84f" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M42 86c4 4 12 4 16 0" stroke="#d8c49a" stroke-width="3" fill="none"/>',
+    potato: '<path d="M20 56c-2-16 14-28 32-26 18 2 30 14 28 28-2 16-18 22-32 20-14-1-27-8-28-22z" fill="#c49a5c"/><path d="M30 46c6-8 16-10 24-9" stroke="#dcbc84" stroke-width="3" fill="none" stroke-linecap="round"/><g fill="#8b6a3a"><circle cx="38" cy="50" r="2"/><circle cx="58" cy="44" r="1.6"/><circle cx="66" cy="62" r="2"/><circle cx="44" cy="66" r="1.6"/></g>',
+    cabbage: '<circle cx="50" cy="54" r="32" fill="#7fbf5e"/><path d="M50 22c-14 10-18 24-14 40M50 22c14 10 18 24 14 40M24 46c10 0 18 6 22 16M76 46c-10 0-18 6-22 16M50 86V56" stroke="#4f9140" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+    pepper: '<path d="M30 40c-6 6-8 22-4 34 4 10 12 14 18 10 4 4 10 4 14 0 6 4 14 0 18-10 4-12 2-28-4-34-6-6-14-4-20-2-8-2-16-4-22 2z" fill="#d8322a"/><path d="M50 40c0 16 0 30-2 44" stroke="#a8231d" stroke-width="2" fill="none"/><path d="M44 38c0-6 4-8 6-8s6 2 6 8z" fill="#3c8a3a"/><path d="M50 30c0-6 2-10 6-12" stroke="#3c8a3a" stroke-width="3.5" fill="none" stroke-linecap="round"/>',
+    apple: '<path d="M50 34c-10-8-30-6-32 14-2 22 14 38 24 38 4 0 6-2 8-2s4 2 8 2c10 0 26-16 24-38-2-20-22-22-32-14z" fill="#d6332b"/><path d="M50 34c0-8 2-14 6-18" stroke="#6b4423" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M54 24c6-8 16-8 20-4-6 6-14 8-20 4z" fill="#4c9a3c"/><ellipse cx="34" cy="50" rx="5" ry="9" fill="#f07a6e" opacity=".6"/>',
+    pear: '<path d="M50 24c-8 0-10 8-10 16 0 8-16 14-16 30 0 12 12 18 26 18s26-6 26-18c0-16-16-22-16-30 0-8-2-16-10-16z" fill="#c9cf4a"/><path d="M50 24c0-6 2-10 5-13" stroke="#6b4423" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M55 18c5-5 12-5 15-2-5 4-10 5-15 2z" fill="#4c9a3c"/><ellipse cx="38" cy="70" rx="4" ry="8" fill="#e4e88a" opacity=".7"/>',
+    cherry: '<path d="M36 60C40 40 50 26 66 16M66 16c0 16 2 30 4 42" stroke="#5a7a2a" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M66 16c6-6 14-6 18-2-6 5-12 6-18 2z" fill="#4c9a3c"/><circle cx="34" cy="70" r="14" fill="#b3122a"/><circle cx="70" cy="68" r="14" fill="#c8182f"/><circle cx="29" cy="65" r="3.5" fill="#fff" opacity=".5"/><circle cx="65" cy="63" r="3.5" fill="#fff" opacity=".5"/>',
+    banana: '<path d="M20 38c6 28 28 44 62 36 4-1 4-5 0-6-26 4-44-10-52-32-2-4-11-3-10 2z" fill="#f2cf3a"/><path d="M26 42c8 18 24 28 46 28" stroke="#c9a224" stroke-width="2" fill="none"/><path d="M21 38l-5-6 9-2z" fill="#6b4423"/><path d="M82 74l4 1-2-5z" fill="#6b4423"/>',
+    lemon: '<g transform="rotate(-20 50 52)"><ellipse cx="50" cy="52" rx="32" ry="23" fill="#f5e04a"/><ellipse cx="16" cy="52" rx="6" ry="5" fill="#f5e04a"/><ellipse cx="84" cy="52" rx="6" ry="5" fill="#f5e04a"/><ellipse cx="40" cy="44" rx="11" ry="4" fill="#fff" opacity=".45"/></g>',
+  };
+  const svgData = (body) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/>${body}</svg>`);
+  const SAMPLE_VEG = [
+    ['Gemüse', 'Овощи|Vegetables', [
+      ['die Tomate', 'помидор|tomato', 'tomato'], ['die Gurke', 'огурец|cucumber', 'cucumber', true],
+      ['die Karotte', 'морковь|carrot', 'carrot'], ['die Zwiebel', 'лук|onion', 'onion', true],
+      ['die Kartoffel', 'картофель|potato', 'potato'], ['der Kohl', 'капуста|cabbage', 'cabbage', true],
+      ['die Paprika', 'перец|bell pepper', 'pepper']]],
+    ['Obst', 'Фрукты|Fruit', [
+      ['der Apfel', 'яблоко|apple', 'apple'], ['die Birne', 'груша|pear', 'pear', true],
+      ['die Kirsche', 'вишня|cherry', 'cherry'], ['die Banane', 'банан|banana', 'banana'],
+      ['die Zitrone', 'лимон|lemon', 'lemon', true]]],
+    ['Tageszeiten', 'Время суток|Times of day', [
+      ['der Morgen', 'утро|morning'], ['der Mittag', 'полдень|noon'], ['der Abend', 'вечер|evening'], ['die Nacht', 'ночь|night']], 'seq'],
+    ['Verben mit Präposition', 'Глаголы с предлогом|Verbs with a preposition', [
+      ['warten + auf', 'ждать (кого-то)|wait for'], ['denken + an', 'думать о|think of'],
+      ['sich freuen + auf', 'радоваться (предстоящему)|look forward to'], ['Angst haben + vor', 'бояться (чего-то)|be afraid of'],
+      ['träumen + von', 'мечтать о|dream of']]],
+  ];
   const SAMPLES = {
     es: { learn: 'es', data: SAMPLE_ES, title: { ru: 'Испанский: первые слова', en: 'Spanish: first words', de: 'Spanisch: erste Wörter' } },
     de: { learn: 'de', data: SAMPLE_DE, title: { ru: 'Немецкий: первые слова', en: 'German: first words', de: 'Deutsch: erste Wörter' } },
     art: { learn: 'de', data: SAMPLE_ART, title: { ru: 'Немецкий: der, die, das', en: 'German: der, die, das', de: 'Deutsch: der, die, das' } },
+    veg: { learn: 'de', data: SAMPLE_VEG, title: { ru: 'Немецкий: все типы карт', en: 'German: every kind of card', de: 'Deutsch: alle Kartenarten' } },
   };
   const SAMPLE_IDS = Object.keys(SAMPLES);
 
@@ -230,7 +264,7 @@
       learn: s.learn,
       native: k < parts ? (lang || 'ru') : 'en',
       categories: s.data.map(([name, t, words, type]) => ({
-        name, t: tr(t), type, cards: words.map(([w, wt]) => ({ w, t: tr(wt) })),
+        name, t: tr(t), type, cards: words.map(([w, wt, pic, pair]) => (pic ? { w, t: tr(wt), img: svgData(PICS[pic]), imgPair: !!pair } : { w, t: tr(wt) })),
       })),
     });
   }
@@ -595,7 +629,7 @@
     }[ch]));
   }
 
-  const BLOT_SVG = '<svg class="lg-blot" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c1.6 0 2 2.2 3.4 2.6 1.6.5 3.6-.9 4.5.6.8 1.3-1 2.7-.7 4.3.3 1.5 2.6 2.3 2.2 3.9-.4 1.5-2.8 1.2-3.7 2.5-.9 1.2.4 3.4-1 4.4-1.3.9-2.9-.9-4.6-.9-1.6 0-3 1.9-4.4 1.1-1.5-.8-.4-3.1-1.4-4.3-1-1.3-3.5-1-3.8-2.6-.3-1.5 2-2.3 2.2-3.8.2-1.6-1.6-3-.6-4.3 1-1.3 2.9.1 4.4-.5C10.1 4.9 10.4 2.5 12 2.5z"/><circle cx="20.5" cy="19.5" r="1.3"/><circle cx="3.6" cy="4.8" r="1"/></svg>';
+  const BLOT_SVG = '<svg class="lg-blot" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 2.2Q14.6 9.3 19.6 9.5Q16.4 12.8 21.0 18.3Q13.7 15.6 12.3 19.8Q9.9 16.9 4.4 19.2Q7.4 13.6 2.9 11.1Q7.7 9.7 6.7 4.2Q11.2 8.1 15.2 2.2Z"/><circle cx="21.3" cy="5.2" r="1.4"/><circle cx="2.6" cy="18.6" r="1.1"/><circle cx="20.6" cy="20.4" r=".8"/><path d="M10.4 18.8c.9 0 1.2 1.6 1.2 2.6a1.1 1.1 0 0 1-2.2 0c0-1 .1-2.6 1-2.6z"/></svg>';
 
   function blotPrice(n) {
     return `${BLOT_SVG}<span>${n}</span>`;
