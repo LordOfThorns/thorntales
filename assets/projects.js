@@ -19,6 +19,11 @@
       desc: tr('projects.randomGen.desc', 'случайные вещи и существа'),
       href: '/random.html',
     },
+    {
+      label: tr('nav.lingua', 'Солитёр Lingua'),
+      desc: tr('projects.lingua.desc', 'изучение языков через карточную игру'),
+      href: '/lingua.html',
+    },
   ];
 
   const DECOR_COUNT = 11;

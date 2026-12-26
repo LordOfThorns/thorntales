@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Solitaire Lingua</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="lingua.css">
+</head>
+<body>
+  <!-- Android app shell: deck list + game. lingua-game.js, lingua.css, i18n.js and fonts are
+       copied here from the site's assets/ by tools/build-lingua-apk.ps1 -->
+  <main class="app">
+    <section class="screen" id="home">
+      <header class="app-head">
+        <h1 data-i18n="lingua.title">Солитёр Lingua</h1>
+        <div class="app-lang" role="group"></div>
+      </header>
+      <p class="app-sub" data-i18n="projects.lingua.desc">изучение языков через карточную игру</p>
+      <h2 class="app-h2" data-i18n="lingua.app.decks">Колоды</h2>
+      <ul class="decks"></ul>
+      <button type="button" class="lg-btn lg-btn--main" id="open" data-i18n="lingua.app.open">Открыть файл колоды</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <p class="app-hint"><span data-i18n="lingua.app.siteHint">Свои колоды делаются в редакторе на сайте:</span>
+        <a href="https://www.thorntales.net/lingua.html">thorntales.net/lingua.html</a></p>
+    </section>
+
+    <section class="screen" id="game" hidden>
+      <header class="app-bar">
+        <button type="button" class="app-back">← <span data-i18n="lingua.app.back">Колоды</span></button>
+        <span class="app-title"></span>
+      </header>
+      <div id="board"></div>
+      <details class="lingua-rules">
+        <summary data-i18n="lingua.rulesTitle">Как играть</summary>
+        <div data-i18n-html="lingua.rules"></div>
+      </details>
+    </section>
+
+    <div class="toast" hidden></div>
+  </main>
+
+  <script src="i18n.js"></script>
+  <script src="lingua-game.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
