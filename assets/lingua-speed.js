@@ -3,7 +3,8 @@
    after another and wait in a short queue; the player sorts the front word by tapping a bin
    (or drags any waiting word onto a bin, or presses 1–5). The round runs on a clock:
    a wrong bin takes time, a quick right answer gives a little, a run of quick answers gives more;
-   a word that falls out of a full queue takes time too. Runs of right answers earn ink blots.
+   a word that falls out of a full queue takes time too. Sorting the goal number of words before the clock runs out wins;
+   the record is the fastest win (seconds) per deck and level. Runs of right answers earn ink blots.
 
    LinguaSpeed.mount(el, { deck, t, pick, difficulty, blots }) -> { setDeck, setDifficulty, restart, stop, destroy }
    Needs lingua-game.js (LinguaDeck) and lingua.css.
@@ -12,9 +13,9 @@
   'use strict';
 
   const LEVELS = {
-    easy:   { bins: 3, time: 75, every: 2.3, fastest: 1.0 },
-    normal: { bins: 4, time: 60, every: 1.9, fastest: 0.8 },
-    hard:   { bins: 5, time: 50, every: 1.5, fastest: 0.6 },
+    easy:   { bins: 3, goal: 25, time: 75, every: 2.3, fastest: 1.0 },
+    normal: { bins: 4, goal: 35, time: 60, every: 1.9, fastest: 0.8 },
+    hard:   { bins: 5, goal: 45, time: 50, every: 1.5, fastest: 0.6 },
   };
   const QUEUE = 4;            // words waiting; one more pushes the oldest out
   const WRONG = 4;            // seconds taken for a wrong bin
@@ -98,6 +99,8 @@
     let lastTs = 0;
     let raf = 0;
     let score = 0;
+    let elapsed = 0;        // ms played, for the record
+    let startAt = 0;
     let quickRun = 0;
     let rightRun = 0;
     let lastWord = '';
@@ -142,7 +145,7 @@
     const SWEAR = ['#@%!', '@$#!', '%#@&!'];
     const oops = () => (Math.random() < 0.5 ? mood('scared', '!!') : mood('angry', SWEAR[Math.floor(Math.random() * SWEAR.length)]));
 
-    const bestKey = () => `lingua-speed-best:${deck && deck.title}:${level}`;
+    const bestKey = () => `lingua-speed-time:${deck && deck.title}:${level}`;
     const getBest = () => { try { return Number(localStorage.getItem(bestKey())) || 0; } catch (e) { return 0; } };
     const setBest = (n) => { try { localStorage.setItem(bestKey(), String(n)); } catch (e) { /* ignore */ } };
 
@@ -162,6 +165,7 @@
       queue.forEach((q) => q.el.remove());
       queue = [];
       score = 0;
+      elapsed = 0;
       quickRun = 0;
       rightRun = 0;
       timeLeft = L.time * 1000;
@@ -194,7 +198,7 @@
       timeEl.textContent = s >= 10 ? String(Math.ceil(s)) : s.toFixed(1);
       timeEl.classList.toggle('is-low', s <= 10);
       barEl.style.width = `${Math.min(100, (timeLeft / (LEVELS[level].time * 1000)) * 100)}%`;
-      scoreEl.textContent = String(score);
+      scoreEl.textContent = `${score} / ${LEVELS[level].goal}`;
       [...runEl.children].forEach((r, k) => r.classList.toggle('is-on', k < quickRun % RUN_N));
     }
 
@@ -202,25 +206,32 @@
 
     function showPop(kind) {
       const best = getBest();
+      const L = LEVELS[level];
+      const secs = (ms) => (ms / 1000).toFixed(1);
+      let title;
+      let lines;
+      let act = 'again';
       if (kind === 'start') {
-        pop.innerHTML = `
-          <div class="lg-end__box">
-            <p class="lg-end__title">${esc(t('lingua.mode.speed'))}</p>
-            <p class="lg-end__sub">${esc(t('lingua.sp.intro', { s: LEVELS[level].time }))}</p>
-            ${best ? `<p class="lg-end__sub">${esc(t('lingua.sp.best', { n: best }))}</p>` : ''}
-            <div class="lg-end__btns"><button type="button" class="lg-btn lg-btn--main" data-sp="go">${esc(t('lingua.sp.go'))}</button></div>
-          </div>`;
+        title = t('lingua.mode.speed');
+        lines = [t('lingua.sp.intro', { n: L.goal, s: L.time })];
+        if (best) lines.push(t('lingua.sp.best', { s: secs(best) }));
+        act = 'go';
+      } else if (kind === 'win') {
+        const rec = !best || elapsed < best;
+        if (rec) setBest(Math.round(elapsed));
+        title = t('lingua.sp.win');
+        lines = [t('lingua.sp.time', { s: secs(elapsed) }), rec ? t('lingua.sp.record') : t('lingua.sp.best', { s: secs(best) })];
       } else {
-        const rec = score > best;
-        if (rec) setBest(score);
-        pop.innerHTML = `
-          <div class="lg-end__box">
-            <p class="lg-end__title">${esc(t('lingua.sp.over'))}</p>
-            <p class="lg-end__sub">${esc(t('lingua.sp.result', { n: score }))}</p>
-            <p class="lg-end__sub">${esc(rec ? t('lingua.sp.record') : t('lingua.sp.best', { n: best }))}</p>
-            <div class="lg-end__btns"><button type="button" class="lg-btn lg-btn--main" data-sp="again">${esc(t('lingua.again'))}</button></div>
-          </div>`;
+        title = t('lingua.sp.over');
+        lines = [t('lingua.sp.result', { n: score, g: L.goal })];
+        if (best) lines.push(t('lingua.sp.best', { s: secs(best) }));
       }
+      pop.innerHTML = `
+        <div class="lg-end__box">
+          <p class="lg-end__title">${esc(title)}</p>
+          ${lines.map((s) => `<p class="lg-end__sub">${esc(s)}</p>`).join('')}
+          <div class="lg-end__btns"><button type="button" class="lg-btn lg-btn--main" data-sp="${act}">${esc(t(act === 'go' ? 'lingua.sp.go' : 'lingua.sp.again'))}</button></div>
+        </div>`;
       pop.hidden = false;
       const b = pop.querySelector('[data-sp]');
       b.addEventListener('click', () => (b.dataset.sp === 'go' ? go() : (prepare(), go())));
@@ -232,6 +243,7 @@
       pop.hidden = true;
       running = true;
       lastTs = performance.now();
+      startAt = lastTs;
       nextAt = lastTs;
       raf = requestAnimationFrame(tick);
     }
@@ -241,6 +253,7 @@
       const dt = Math.min(100, ts - lastTs);
       lastTs = ts;
       timeLeft -= dt;
+      elapsed = ts - startAt;
       if (ts >= nextAt) {
         arrive(ts);
         nextAt = ts + gap;
@@ -255,12 +268,14 @@
       cancelAnimationFrame(raf);
     }
 
-    function finish() {
+    function finish(won) {
       stop();
-      timeLeft = 0;
+      elapsed = performance.now() - startAt;
+      if (!won) timeLeft = 0;
       paint();
       for (const q of queue) q.el.classList.add('is-out');
-      showPop('end');
+      if (won) mood('grin', '!');
+      showPop(won ? 'win' : 'end');
     }
 
     function nextWord() {
@@ -339,6 +354,7 @@
         score++;
         rightRun++;
         mood('grin');
+        if (score >= LEVELS[level].goal) { binEl.querySelector('.lgs-bin__n').textContent = String(Number(binEl.querySelector('.lgs-bin__n').textContent) + 1); q.el.remove(); queue = queue.filter((x) => x !== q); finish(true); return; }
         binEl.querySelector('.lgs-bin__n').textContent = String(Number(binEl.querySelector('.lgs-bin__n').textContent) + 1);
         gap = Math.max(LEVELS[level].fastest * 1000, gap * SPEEDUP);
         if (quick) {
