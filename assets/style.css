@@ -1224,10 +1224,15 @@ footer.wrap.bottom{
    ===================================================== */
 
 .wrap.projects-page{ max-width: 1240px; }
+/* the field spans the whole window; the page never scrolls sideways because of it */
+html:has(> body[data-page="projects"]){ overflow-x: clip; }
 
 .bubble-field{
   position: relative;
-  height: clamp(440px, 68vh, 760px);
+  /* 100vw counts the scrollbar; projects.js puts its width into --sbw */
+  width: calc(100vw - var(--sbw, 0px));
+  margin-left: calc(50% - 50vw + var(--sbw, 0px) / 2);
+  height: clamp(460px, 76vh, 860px);
   overflow: hidden;
   /* своё, более тёмное небо: звёзды страницы сквозь него не видны */
   background:
@@ -1235,11 +1240,11 @@ footer.wrap.bottom{
     linear-gradient(180deg, #020309 0%, #03050e 55%, #061020 100%);
   /* без рамки: края поля плавно растворяются в фоне страницы */
   -webkit-mask-image:
-    linear-gradient(to right, transparent, #000 9%, #000 91%, transparent),
+    linear-gradient(to right, transparent, #000 5%, #000 95%, transparent),
     linear-gradient(to bottom, transparent, #000 11%, #000 90%, transparent);
   -webkit-mask-composite: source-in;
           mask-image:
-    linear-gradient(to right, transparent, #000 9%, #000 91%, transparent),
+    linear-gradient(to right, transparent, #000 5%, #000 95%, transparent),
     linear-gradient(to bottom, transparent, #000 11%, #000 90%, transparent);
           mask-composite: intersect;
   touch-action: manipulation;
@@ -1371,6 +1376,101 @@ footer.wrap.bottom{
   color: var(--muted);
   text-shadow: 0 1px 8px rgba(5,6,18,.9);
 }
+@media (max-width: 600px){
+  .bubble__label{ font-size: 15.5px; }
+  .bubble__desc{ font-size: 11.5px; }
+}
+
+/* мир внутри пузыря (строит projects.js): вещи плывут за подписью, к краю плёнки тают */
+.bubble__world{
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+  opacity: .82;
+  transition: opacity 300ms ease;
+  -webkit-mask-image: radial-gradient(circle, #000 58%, rgba(0,0,0,.6) 66%, transparent 71.5%);
+          mask-image: radial-gradient(circle, #000 58%, rgba(0,0,0,.6) 66%, transparent 71.5%);
+}
+/* a cold glass tint over the world: it is seen through the film */
+.bubble__world::after{
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(5,6,18,.5) 0 20%, transparent 43%),
+              radial-gradient(circle at 35% 30%, rgba(120,190,255,.10), transparent 60%);
+}
+.bubble--project:hover .bubble__world,
+.bubble--project:focus-visible .bubble__world{ opacity: 1; }
+.bubble__world--small{ opacity: .9; }
+.bubble__world--small::after{ display: none; }
+
+.w-item{
+  position: absolute;
+  left: calc(var(--x) * 1%);
+  top: calc(var(--y) * 1%);
+  width: calc(var(--s) * 1cqw);
+  height: calc(var(--s) * 1cqw);
+  margin: calc(var(--s) * -.5cqw) 0 0 calc(var(--s) * -.5cqw);
+  opacity: var(--o);
+  rotate: var(--r0);
+  animation:
+    w-drift var(--dur) ease-in-out var(--del) infinite,
+    w-sway var(--rdur) ease-in-out var(--del) infinite alternate;
+}
+.w-item svg{ display: block; width: 100%; height: 100%; overflow: visible; }
+.w-far{ filter: blur(.4px); }
+
+@keyframes w-drift{
+  0%, 100%{ translate: 0 0; }
+  25%     { translate: calc(var(--dx) * 1cqw) calc(var(--dy) * -1cqw); }
+  50%     { translate: calc(var(--dx) * .35cqw) calc(var(--dy) * 1cqw); }
+  75%     { translate: calc(var(--dx) * -1cqw) calc(var(--dy) * .3cqw); }
+}
+@keyframes w-sway{
+  from{ rotate: calc(var(--r0) - var(--sw)); }
+  to  { rotate: calc(var(--r0) + var(--sw)); }
+}
+/* some odds and ends tumble slowly all the way round */
+.w-tumble{ animation: w-drift var(--dur) ease-in-out var(--del) infinite, w-tumble calc(var(--rdur) * 2.4) linear var(--del) infinite; }
+@keyframes w-tumble{
+  from{ rotate: var(--r0); }
+  to  { rotate: calc(var(--r0) + 360deg); }
+}
+
+/* cards: a face and a back, slowly turning over in the air */
+.w-flip{ height: calc(var(--s) * 1.4cqw); perspective: 300px; }
+.w-card{
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  animation: w-turn var(--fl) linear var(--del) infinite;
+}
+.w-card__face{
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.w-card__face--back{ transform: rotateY(180deg); }
+@keyframes w-turn{
+  from{ transform: rotateY(0) rotateX(12deg); }
+  to  { transform: rotateY(360deg) rotateX(12deg); }
+}
+
+/* the eye blinks now and then, out of step with the others */
+.w-lid{ transform-origin: 20px 12px; transform: scaleY(0); animation: w-blink var(--fl) ease-in-out var(--del) infinite; }
+@keyframes w-blink{
+  0%, 90%, 100%{ transform: scaleY(0); }
+  94%          { transform: scaleY(1); }
+}
+.w-smoke{ animation: w-smoke 3.6s ease-in-out infinite; transform-origin: 20px 12px; }
+@keyframes w-smoke{
+  0%, 100%{ opacity: .6; transform: translateY(1px) scale(.9); }
+  50%     { opacity: 1; transform: translateY(-1.5px) scale(1.08); }
+}
 
 /* маленькие пузыри: просто для красоты, их можно лопать */
 .bubble--decor{ cursor: pointer; }
@@ -1445,6 +1545,7 @@ footer.wrap.bottom{
 .bubble-field__night--sky,
 .bubble-field__night--back{ z-index: 0; }
 .bubble-field__night--front{ z-index: 2; }
+.bubble-field__night--air{ z-index: 2; top: 0; }
 /* холодная дымка у земли */
 .bubble-field::after{
   content: "";
@@ -1459,7 +1560,8 @@ footer.wrap.bottom{
 }
 
 @media (prefers-reduced-motion: reduce){
-  .bubble, .bubble::before, .bubble::after{ animation: none; }
+  .bubble, .bubble::before, .bubble::after,
+  .w-item, .w-card, .w-lid, .w-smoke{ animation: none; }
 }
 
 
