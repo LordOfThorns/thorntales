@@ -20,7 +20,7 @@
       href: '/random.html',
     },
     {
-      label: tr('nav.lingua', 'Солитёр Lingua'),
+      label: tr('nav.lingua', 'Солитёр Лингва'),
       desc: tr('projects.lingua.desc', 'изучение языков через карточную игру'),
       href: '/lingua.html',
     },

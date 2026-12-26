@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <link rel="icon" href="/favicon.ico">
-  <meta property="og:title" content="Солитёр Lingua · Thorntales">
+  <meta property="og:title" content="Солитёр Лингва · Thorntales">
   <meta property="og:description" content="Изучение языков через карточную игру.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.thorntales.net/lingua.html">
   <meta property="og:image" content="https://www.thorntales.net/assets/preview.png">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title data-i18n="nav.lingua">Солитёр Lingua · Thorntales</title>
+  <title data-i18n="nav.lingua">Солитёр Лингва · Thorntales</title>
   <link rel="stylesheet" href="/assets/style.css?v=99" />
-  <link rel="stylesheet" href="/assets/lingua.css?v=1" />
+  <link rel="stylesheet" href="/assets/lingua.css?v=3" />
 </head>
 <body data-page="lingua">
   <main class="wrap lingua-page">
     <header class="top">
-      <h1 data-i18n="lingua.title">Солитёр Lingua</h1>
-      <p class="sub" data-i18n="lingua.sub">Изучение языков через карточную игру: раскладывай слова по стопкам-категориям, пока не кончились ходы. Карточки — свои.</p>
+      <h1 data-i18n="lingua.title">Солитёр Лингва</h1>
+      <p class="sub" data-i18n="lingua.sub">Изучение языков через карточную игру</p>
     </header>
 
     <section class="panel lingua-play" id="play">
@@ -28,7 +28,7 @@
         </label>
       </div>
       <div id="lingua-game"></div>
-      <p class="lingua-hint" data-i18n="lingua.hint">Нажми на карту — она пойдёт на место; держи — увидишь перевод.</p>
+      <p class="lingua-hint" data-i18n="lingua.hint">Нажмите на карту, потом на место, куда её положить, — или перетащите. Удерживайте карту, чтобы увидеть перевод.</p>
       <details class="lingua-rules">
         <summary data-i18n="lingua.rulesTitle">Как играть</summary>
         <div data-i18n-html="lingua.rules"></div>
@@ -52,12 +52,13 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=71"></script>
-  <script src="/assets/layout.js?v=8"></script>
+  <script src="/assets/i18n.js?v=73"></script>
+  <script src="/assets/layout.js?v=9"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
-  <script src="/assets/lingua-game.js?v=1"></script>
-  <script src="/assets/lingua-editor.js?v=1"></script>
-  <script src="/assets/lingua-page.js?v=1"></script>
+  <script src="/assets/lingua-game.js?v=3"></script>
+  <script src="/assets/lingua-speed.js?v=1"></script>
+  <script src="/assets/lingua-editor.js?v=2"></script>
+  <script src="/assets/lingua-page.js?v=3"></script>
 </body>
 </html>

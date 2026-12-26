@@ -9,7 +9,6 @@
   const t = (k, vars) => I18n.t(k, vars);
   const pick = (v) => I18n.pick(v);
   const STORE = 'lingua-decks';
-  const DIFF_KEY = 'lingua-diff';
 
   const home = document.getElementById('home');
   const gameScreen = document.getElementById('game');
@@ -38,15 +37,16 @@
 
   function renderList() {
     const decks = load();
-    const item = (deck, i) => `
+    const item = (deck, i, sid) => `
       <li class="deck">
-        <button type="button" class="deck__open" data-i="${i}">
+        <button type="button" class="deck__open" data-i="${i}"${sid ? ` data-sample="${sid}"` : ''}>
           <span class="deck__title">${esc(deck.title || '—')}</span>
           <span class="deck__meta">${esc(t('lingua.app.cats', { n: deck.categories.length }))}${deck.learn ? ` · ${esc(deck.learn)}` : ''}</span>
         </button>
         ${i >= 0 ? `<button type="button" class="deck__del" data-del="${i}" aria-label="${esc(t('lingua.app.delete'))}" title="${esc(t('lingua.app.delete'))}">×</button>` : ''}
       </li>`;
-    list.innerHTML = item(LinguaDeck.sample(I18n.lang), -1) + decks.map(item).join('');
+    list.innerHTML = LinguaDeck.SAMPLE_IDS.map((id) => item(LinguaDeck.sample(I18n.lang, id), -1, id)).join('')
+      + decks.map((d, i) => item(d, i)).join('');
   }
 
   list.addEventListener('click', (e) => {
@@ -64,7 +64,7 @@
     const open = e.target.closest('[data-i]');
     if (!open) return;
     const i = Number(open.dataset.i);
-    openDeck(i < 0 ? LinguaDeck.sample(I18n.lang) : load()[i]);
+    openDeck(i < 0 ? LinguaDeck.sample(I18n.lang, open.dataset.sample) : load()[i]);
   });
 
   // ---------- Game ----------
@@ -76,12 +76,7 @@
     gameScreen.querySelector('.app-title').textContent = deck.title || '';
     window.scrollTo(0, 0);
     if (!game) {
-      let diff = 'normal';
-      try { diff = localStorage.getItem(DIFF_KEY) || 'normal'; } catch (e) { /* ignore */ }
-      game = LinguaGame.mount(document.getElementById('board'), { deck, t, pick, difficulty: diff });
-      document.querySelector('#board .lg-select').addEventListener('change', (e) => {
-        try { localStorage.setItem(DIFF_KEY, e.target.value); } catch (err) { /* ignore */ }
-      });
+      game = LinguaGame.mount(document.getElementById('board'), { deck, t, pick });
     } else game.setDeck(deck);
   }
 

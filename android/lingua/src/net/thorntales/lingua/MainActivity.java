@@ -27,7 +27,7 @@ import java.io.InputStream;
 public class MainActivity extends Activity {
 
     private static final int PICK_DECK = 1;
-    private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_BYTES = 8 * 1024 * 1024;   // decks may carry pictures
 
     private WebView web;
     private boolean ready;

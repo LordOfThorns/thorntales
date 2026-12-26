@@ -3,7 +3,7 @@
 # javac + aapt2 + d8 + zipalign + apksigner from the Android SDK, JDK from JAVA_HOME / PATH.
 #
 #   android/lingua/            manifest, Java source, resources, web shell (index.html, app.js, app.css)
-#   assets/lingua-game.js, lingua.css, i18n.js, fonts/   copied into the app as they are on the site
+#   assets/lingua-game.js, lingua-speed.js, lingua.css, i18n.js, fonts/   copied into the app as they are on the site
 #   _build/lingua/             scratch folder (gitignored)
 #   _private/lingua-release.jks + lingua-keystore.txt    signing key, made on the first run (gitignored).
 #                              Keep them: an app signed with another key can't update the installed one.
@@ -66,7 +66,7 @@ New-Item -ItemType Directory -Force -Path $work, "$work\assets", "$work\gen", "$
 # ---------- web assets ----------
 Step 'assets'
 Copy-Item "$app\web\*" "$work\assets\" -Recurse
-foreach ($f in 'lingua-game.js', 'lingua.css', 'i18n.js') { Copy-Item (Join-Path $root "assets\$f") "$work\assets\" }
+foreach ($f in 'lingua-game.js', 'lingua-speed.js', 'lingua.css', 'i18n.js') { Copy-Item (Join-Path $root "assets\$f") "$work\assets\" }
 # flat: aapt2 on Windows would store nested asset paths with backslashes
 Copy-Item (Join-Path $root 'assets\fonts\*') "$work\assets\"
 

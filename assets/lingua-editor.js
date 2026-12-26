@@ -10,7 +10,8 @@
   'use strict';
 
   const STORE_KEY = 'lingua-deck';
-  const { MIN_WORDS, MAX_WORDS } = LinguaDeck;
+  const { MIN_WORDS, MAX_WORDS, MAX_SEQ } = LinguaDeck;
+  const maxOf = (c) => (c.type === 'seq' ? MAX_SEQ : MAX_WORDS);
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -18,7 +19,32 @@
     }[ch]));
   }
 
-  const blankCat = () => ({ name: '', t: '', cards: Array.from({ length: MIN_WORDS }, () => ({ w: '', t: '' })) });
+  const IMG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5.5 4 4 2.5-2.5L20 18"/></svg>';
+
+  // a picture from the computer, shrunk to 240px and stored as JPEG in the deck
+  function shrink(file, done) {
+    const r = new FileReader();
+    r.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 240 / Math.max(im.width, im.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * k));
+        c.height = Math.max(1, Math.round(im.height * k));
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff';
+        x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(im, 0, 0, c.width, c.height);
+        done(c.toDataURL('image/jpeg', 0.82));
+      };
+      im.onerror = () => done(null);
+      im.src = r.result;
+    };
+    r.onerror = () => done(null);
+    r.readAsDataURL(file);
+  }
+
+  const blankCat = () => ({ name: '', t: '', type: '', cards: Array.from({ length: MIN_WORDS }, () => ({ w: '', t: '' })) });
   const blankDeck = () => ({ title: '', learn: '', native: '', categories: [blankCat(), blankCat()] });
 
   // translations from the built-in sample may be objects; the editor works with strings only
@@ -32,7 +58,13 @@
       categories: deck.categories.map((c) => ({
         name: c.name || '',
         t: asText(c.t),
-        cards: c.cards.map((w) => ({ w: w.w || '', t: asText(w.t) })),
+        type: c.type === 'seq' ? 'seq' : '',
+        // a compound is edited as "warten + auf"
+        cards: c.cards.map((w) => {
+          const o = { w: w.w2 ? `${w.w} + ${w.w2}` : (w.w || ''), t: asText(w.t) };
+          if (w.img) { o.img = w.img; o.imgPair = !!w.imgPair; }
+          return o;
+        }),
       })),
     };
   }
@@ -68,11 +100,14 @@
         <button type="button" class="lg-btn" data-act="open">${esc(t('lingua.ed.open'))}</button>
         <button type="button" class="lg-btn" data-act="clear">${esc(t('lingua.ed.new'))}</button>
         <input type="file" class="lgx-file" accept=".json,application/json">
+        <input type="file" class="lgx-file lgx-imgfile" accept="image/*">
       </div>`;
 
     const catsEl = el.querySelector('.lgx-cats');
     const statusEl = el.querySelector('.lgx-status');
     const fileIn = el.querySelector('.lgx-file');
+    const imgIn = el.querySelector('.lgx-imgfile');
+    let imgFor = null;   // { ci, wi } of the row that waits for a picture
     const playBtn = el.querySelector('[data-act="play"]');
     const saveBtn = el.querySelector('[data-act="save"]');
 
@@ -85,8 +120,13 @@
         <div class="lgx-row" data-ci="${ci}" data-wi="${wi}">
           <input class="lgx-in" data-f="w" value="${esc(w.w)}" maxlength="40" placeholder="${esc(t('lingua.ed.word'))}"${model.learn ? ` lang="${esc(model.learn)}"` : ''} autocomplete="off" spellcheck="false">
           <input class="lgx-in" data-f="t" value="${esc(w.t)}" maxlength="80" placeholder="${esc(t('lingua.ed.tr'))}" autocomplete="off">
+          <button type="button" class="lgx-imgbtn" data-act="img" title="${esc(t('lingua.ed.img'))}" aria-label="${esc(t('lingua.ed.img'))}">${w.img ? `<img src="${esc(w.img)}" alt="">` : IMG_ICON}</button>
           <button type="button" class="lgx-x" data-act="delWord" title="${esc(t('lingua.ed.delWord'))}" aria-label="${esc(t('lingua.ed.delWord'))}">×</button>
-        </div>`;
+        </div>
+        ${w.img ? `<div class="lgx-imgopts" data-ci="${ci}" data-wi="${wi}">
+          <label><input type="checkbox" data-f="imgPair"${w.imgPair ? ' checked' : ''}> ${esc(t('lingua.ed.imgPair'))}</label>
+          <button type="button" class="lgx-add" data-act="delImg">${esc(t('lingua.ed.imgDel'))}</button>
+        </div>` : ''}`;
     }
 
     function renderCats() {
@@ -95,11 +135,13 @@
           <div class="lgx-row lgx-row--head" data-ci="${ci}">
             <input class="lgx-in" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="${esc(t('lingua.ed.catName'))}" autocomplete="off">
             <input class="lgx-in" data-f="ct" value="${esc(c.t)}" maxlength="80" placeholder="${esc(t('lingua.ed.tr'))}" autocomplete="off">
+            <span></span>
             <button type="button" class="lgx-x" data-act="delCat" title="${esc(t('lingua.ed.delCat'))}" aria-label="${esc(t('lingua.ed.delCat'))}">×</button>
           </div>
           ${c.cards.map((w, wi) => rowHtml(ci, wi, w)).join('')}
           <div class="lgx-cat__foot">
-            <button type="button" class="lgx-add" data-act="addWord"${c.cards.length >= MAX_WORDS ? ' hidden' : ''}>${esc(t('lingua.ed.addWord'))}</button>
+            <button type="button" class="lgx-add" data-act="addWord"${c.cards.length >= maxOf(c) ? ' hidden' : ''}>${esc(t('lingua.ed.addWord'))}</button>
+            <label class="lgx-seq"><input type="checkbox" data-f="seq"${c.type === 'seq' ? ' checked' : ''}> ${esc(t('lingua.ed.seq'))}</label>
             <span class="lgx-count"></span>
           </div>
         </div>`).join('');
@@ -115,16 +157,16 @@
         if (!box) return;
         const filled = c.cards.filter((w) => w.w.trim()).length;
         const cnt = box.querySelector('.lgx-count');
-        cnt.textContent = t('lingua.ed.count', { n: filled, min: MIN_WORDS, max: MAX_WORDS });
-        cnt.classList.toggle('is-bad', filled < MIN_WORDS || c.cards.length > MAX_WORDS);
-        box.querySelector('[data-act="addWord"]').hidden = c.cards.length >= MAX_WORDS;
+        cnt.textContent = t('lingua.ed.count', { n: filled, min: MIN_WORDS, max: maxOf(c) });
+        cnt.classList.toggle('is-bad', filled < MIN_WORDS || filled > maxOf(c));
+        box.querySelector('[data-act="addWord"]').hidden = c.cards.length >= maxOf(c);
       });
       for (const n of catsEl.querySelectorAll('.is-bad')) n.classList.remove('is-bad');
       for (const e of check.errors) {
         if (e.ci == null) continue;
         const box = catsEl.querySelector(`.lgx-cat[data-ci="${e.ci}"]`);
         if (!box) continue;
-        if (e.code === 'few' || e.code === 'many') box.classList.add('is-bad');
+        if (e.code === 'few' || e.code === 'many' || e.code === 'seqMany') box.classList.add('is-bad');
         if (e.code === 'catName' || (e.code === 'long' && e.wi == null)) box.querySelector('[data-f="name"]').classList.add('is-bad');
         if (e.wi != null) {
           const inp = box.querySelector(`.lgx-row[data-wi="${e.wi}"] [data-f="w"]`);
@@ -156,6 +198,18 @@
     el.addEventListener('input', (e) => {
       const inp = e.target;
       if (inp.dataset.k) { model[inp.dataset.k] = inp.value; refresh(); return; }
+      if (inp.dataset.f === 'imgPair') {
+        const o = inp.closest('.lgx-imgopts');
+        model.categories[Number(o.dataset.ci)].cards[Number(o.dataset.wi)].imgPair = inp.checked;
+        refresh();
+        return;
+      }
+      if (inp.dataset.f === 'seq') {
+        const c = model.categories[Number(inp.closest('.lgx-cat').dataset.ci)];
+        c.type = inp.checked ? 'seq' : '';
+        renderCats();
+        return;
+      }
       const row = inp.closest('.lgx-row');
       if (!row) return;
       const ci = Number(row.dataset.ci);
@@ -216,6 +270,20 @@
       const row = b.closest('.lgx-row');
       const box = b.closest('.lgx-cat');
       const ci = box ? Number(box.dataset.ci) : -1;
+      if (act === 'img') {
+        imgFor = { ci, wi: Number(row.dataset.wi) };
+        imgIn.value = '';
+        imgIn.click();
+        return;
+      }
+      if (act === 'delImg') {
+        const o = b.closest('.lgx-imgopts');
+        const w = model.categories[ci].cards[Number(o.dataset.wi)];
+        delete w.img;
+        delete w.imgPair;
+        renderCats();
+        return;
+      }
       if (act === 'addCat') {
         model.categories.push(blankCat());
         renderCats();
@@ -249,6 +317,18 @@
         renderMeta();
         renderCats();
       }
+    });
+
+    imgIn.addEventListener('change', () => {
+      const file = imgIn.files && imgIn.files[0];
+      const target = imgFor;
+      if (!file || !target) return;
+      shrink(file, (url) => {
+        const w = model.categories[target.ci] && model.categories[target.ci].cards[target.wi];
+        if (!url || !w) return;
+        w.img = url;
+        renderCats();
+      });
     });
 
     fileIn.addEventListener('change', () => {
