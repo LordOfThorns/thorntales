@@ -28,6 +28,12 @@
       href: '/lingua.html',
       world: 'cards',
     },
+    {
+      label: tr('nav.conlang', 'Конструктор языков'),
+      desc: tr('projects.conlang.desc', 'вымышленные языки: слова, звуки, правила'),
+      href: '/conlang.html',
+      world: 'glyphs',
+    },
   ];
 
   const DECOR_COUNT = 11;
@@ -55,7 +61,7 @@
   }
 
   function projectSize() {
-    return Math.max(165, Math.min(320, W * 0.22));
+    return Math.max(140, Math.min(250, W * 0.165));
   }
 
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -748,6 +754,24 @@
         + `<path d="M23 11l-3 5 3-1 3 2zM12 16l-2 4 2-1 2 1z" fill="#e8ecf2"/>`),
     };
 
+    // ----- letters: sound signs and runes of scripts that do not exist
+    const SOUNDS = ['ʃ', 'ŋ', 'θ', 'ə', 'ʒ', 'ɣ', 'ð', 'ɛ', 'χ', 'ʔ', 'ɲ', 'æ', 'ɮ', 'ʎ'];
+    function sound() {
+      return svg(`<text x="20" y="29" font-size="26" fill="#cfd9e8" text-anchor="middle">${pick(SOUNDS)}</text>`);
+    }
+    // a rune: a few broken strokes between points of a 3x4 grid, in old gold
+    function rune() {
+      const P = () => [8 + Math.floor(R(0, 2.99)) * 12, 4 + Math.floor(R(0, 3.99)) * 10.7];
+      let d = '';
+      const strokes = 2 + Math.floor(R(0, 2.99));
+      for (let i = 0; i < strokes; i++) {
+        const a = P(); const b = P(); const c = P();
+        d += `M${a[0]} ${a[1].toFixed(1)}L${b[0]} ${b[1].toFixed(1)}`;
+        if (Math.random() < 0.5) d += `L${c[0]} ${c[1].toFixed(1)}`;
+      }
+      return svg(`<path d="M20 2V38${d}" fill="none" stroke="${GOLD}" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>`);
+    }
+
     // ----- for small bubbles: one tiny thing each
     const TRINKETS = [ODDS.moon, ODDS.star, ODDS.eye, ODDS.key, ODDS.feather, MAPS.land, ODDS.fish];
 
@@ -796,6 +820,8 @@
       } else if (kind === 'maps') {
         const list = ['land', 'volcano', 'land', 'scrap', 'compass', 'land', 'globe', 'peaks', 'volcano'];
         inner = scatter(list.length, (i) => MAPS[list[i]](), 24);
+      } else if (kind === 'glyphs') {
+        inner = scatter(10, (i) => (i % 2 ? rune() : sound()), 18, () => (Math.random() < 0.5 ? { cls: 'w-tumble' } : {}));
       } else {
         // a project without its own world: slow golden motes
         inner = scatter(9, () => svg('<circle cx="20" cy="20" r="5" fill="#e8d9a8"/>'), 6);

@@ -1335,7 +1335,7 @@ html:has(> body[data-page="projects"]){ overflow-x: clip; }
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 0 22px;
+  padding: 0 14px;
   text-align: center;
   text-decoration: none;
   color: var(--ink);

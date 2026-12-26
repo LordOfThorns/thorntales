@@ -203,6 +203,9 @@
 
       'nav.lingua': 'Солитёр Лингва',
       'projects.lingua.desc': 'изучение языков через карточную игру',
+      'nav.conlang': 'Конструктор языков',
+      'projects.conlang.desc': 'вымышленные языки: слова, звуки, правила',
+      'conlang.wip': 'В разработке, пока автор разбирается с лингвистикой.',
       'lingua.title': 'Солитёр Лингва',
       'lingua.sub': 'Изучение языков через карточную игру',
       'lingua.playTitle': 'Пробная игра',
@@ -1129,6 +1132,9 @@
 
       'nav.lingua': 'Solitaire Lingua',
       'projects.lingua.desc': 'learning languages through a card game',
+      'nav.conlang': 'Language Workshop',
+      'projects.conlang.desc': 'invented languages: words, sounds, rules',
+      'conlang.wip': 'In the works while the author figures out linguistics.',
       'lingua.title': 'Solitaire Lingua',
       'lingua.sub': 'Learning languages through a card game',
       'lingua.playTitle': 'Try it',
@@ -2072,6 +2078,9 @@
 
       'nav.lingua': 'Solitär Lingua',
       'projects.lingua.desc': 'Sprachen lernen mit einem Kartenspiel',
+      'nav.conlang': 'Sprachwerkstatt',
+      'projects.conlang.desc': 'erfundene Sprachen: Wörter, Laute, Regeln',
+      'conlang.wip': 'In Arbeit, solange sich der Autor in die Linguistik einarbeitet.',
       'lingua.title': 'Solitär Lingua',
       'lingua.sub': 'Sprachen lernen mit einem Kartenspiel',
       'lingua.playTitle': 'Probespiel',
