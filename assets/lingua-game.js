@@ -1286,20 +1286,22 @@
       rider.className = 'lg-rider';
       rider.innerHTML = RIDER_SVG;
       table.append(rider);
-      // aim: the arm turns around the shoulder (60, 56 in the drawing) towards the diamond
+      // aim from where the rider stops (offsetLeft ignores the slide-in transform):
+      // the arm turns around the shoulder (60, 56 in the drawing), the muzzle is at (100, 54)
+      const s = rider.offsetWidth / 100;
+      const sx = rider.offsetLeft + 60 * s;
+      const sy = rider.offsetTop + 56 * s;
       const tb = table.getBoundingClientRect();
-      const rb = rider.getBoundingClientRect();
-      const s = rb.width / 100;
-      const sx = rb.left - tb.left + 60 * s;
-      const sy = rb.top - tb.top + 56 * s;
       const gb = target.getBoundingClientRect();
-      const tx = gb.left - tb.left + gb.width / 2;
-      const ty = gb.top - tb.top + gb.height / 2;
-      const ang = Math.atan2(ty - sy, tx - sx);
-      rider.querySelector('.lg-rider__arm').style.transform = `rotate(${(ang * 180 / Math.PI).toFixed(1)}deg)`;
-      const mx = sx + Math.cos(ang) * 42 * s;
-      const my = sy + Math.sin(ang) * 42 * s;
-      requestAnimationFrame(() => rider.classList.add('is-in'));
+      const tx = gb.left - tb.left - table.clientLeft + gb.width / 2;
+      const ty = gb.top - tb.top - table.clientTop + gb.height / 2;
+      // the barrel sits 2 units above the line through the shoulder, so aim a touch lower
+      const ang = Math.atan2(ty - sy, tx - sx) + Math.asin(Math.min(1, (2 * s) / Math.hypot(tx - sx, ty - sy)));
+      rider.querySelector('.lg-rider__arm').style.transform = `rotate(${(ang * 180 / Math.PI).toFixed(2)}deg)`;
+      const mx = sx + (40 * Math.cos(ang) + 2 * Math.sin(ang)) * s;
+      const my = sy + (40 * Math.sin(ang) - 2 * Math.cos(ang)) * s;
+      void rider.offsetWidth;   // start the slide-in now, not on the next frame
+      rider.classList.add('is-in');
       riderTimers.push(setTimeout(() => {
         rider.classList.add('is-fire');
         const b = document.createElement('div');
