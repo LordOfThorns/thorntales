@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Solitaire Lingua</title>
+  <script>try { if ((JSON.parse(localStorage.getItem("lingua-app-prefs") || "{}") || {}).theme === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="lingua.css">
 </head>
@@ -14,10 +15,22 @@
     <section class="screen" id="home">
       <header class="app-head">
         <h1 data-i18n="lingua.title">Солитёр Лингва</h1>
-        <div class="app-lang" role="group"></div>
+        <div class="app-head__tools">
+          <div class="app-lang" role="group"></div>
+          <button type="button" class="app-theme" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="app-theme__moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><g class="app-theme__sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg>
+          </button>
+        </div>
       </header>
       <p class="app-sub" data-i18n="projects.lingua.desc">изучение языков через карточную игру</p>
-      <h2 class="app-h2" data-i18n="lingua.app.decks">Колоды</h2>
+      <div class="deck-head">
+        <h2 class="app-h2" data-i18n="lingua.app.decks">Колоды</h2>
+        <select class="deck-sort" data-i18n-attr="aria-label:lingua.app.sort,title:lingua.app.sort" aria-label="Порядок">
+          <option value="date" data-i18n="lingua.app.sortDate">Сначала новые</option>
+          <option value="name" data-i18n="lingua.app.sortName">По названию</option>
+        </select>
+      </div>
+      <div class="deck-filter" role="group" hidden></div>
       <ul class="decks"></ul>
       <button type="button" class="lg-btn lg-btn--main" id="open" data-i18n="lingua.app.open">Открыть файл колоды</button>
       <input type="file" id="file" accept=".json,application/json" hidden>

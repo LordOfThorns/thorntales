@@ -1398,8 +1398,7 @@
       clearHint();
       hist.push(clone(st));
       draw(st);
-      breakStreak();
-      render(false);
+      render(false);   // a draw neither adds to the streak nor breaks it
     }
 
     // ---------- Pointer: tap, drag, long press ----------
