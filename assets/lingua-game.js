@@ -254,6 +254,12 @@
   };
   const SAMPLE_IDS = Object.keys(SAMPLES);
 
+  // more built-in decks (lingua-decks-de.js): { learn, title: {ru, en, de}, data }
+  function addSamples(id, s) {
+    SAMPLES[id] = s;
+    if (!SAMPLE_IDS.includes(id)) SAMPLE_IDS.push(id);
+  }
+
   function sample(lang, which) {
     const s = SAMPLES[which] || SAMPLES.es;
     const k = { ru: 0, en: 1, de: 2 }[lang] ?? 0;
@@ -378,6 +384,7 @@
     gone: st.gone.slice(),
     broken: st.broken.slice(),
     merged: { ...st.merged },
+    pairs: { ...st.pairs },
     jokers: { ...st.jokers },
     used: st.used,
     max: st.max,
@@ -388,6 +395,33 @@
   const isHalf = (st, id) => {
     const c = st.cards[id];
     return c.part > 0 && st.merged[id] == null;
+  };
+
+  // can lone half b join lone half a? its own pair, or any half of the same category with the same
+  // text as that pair (two "auf" halves look the same, so either one fits)
+  // the current partner of a half (pairs may be swapped during a game; cards are shared between states)
+  const pairOf = (st, id) => (st.pairs && st.pairs[id] != null ? st.pairs[id] : st.cards[id].pair);
+
+  const canJoin = (st, a, b) => {
+    if (!isHalf(st, a) || !isHalf(st, b)) return false;
+    const A = st.cards[a];
+    const B = st.cards[b];
+    if (pairOf(st, a) === b) return true;
+    if (A.cat !== B.cat || A.part + B.part !== 3) return false;
+    // the first half carries the word and its translation, so the second half must read the same
+    // as the first half's own partner
+    const p1 = A.part === 1 ? a : b;
+    const p2 = st.cards[A.part === 1 ? b : a];
+    const own = st.cards[pairOf(st, p1)];
+    return isHalf(st, pairOf(st, a)) && isHalf(st, pairOf(st, b)) && own.text === p2.text && (own.img || '') === (p2.img || '');
+  };
+
+  // join a and b; when b was not a's own pair, the two other halves become a pair instead
+  const repair = (st, a, b) => {
+    const a2 = pairOf(st, a);
+    if (a2 === b) return;
+    const b2 = pairOf(st, b);
+    st.pairs = { ...st.pairs, [a]: b, [b]: a, [a2]: b2, [b2]: a2 };
   };
 
   // ids of col[idx..] if they can move together: face up, one category, a joker only at the bottom,
@@ -451,7 +485,7 @@
     const tc = st.cards[top.id];
     if (first.joker) return !tc.joker && !isHalf(st, top.id);
     if (tc.joker) return true;                                    // anything onto a joker
-    if (isHalf(st, top.id)) return ids.length === 1 && first.part > 0 && first.pair === top.id;
+    if (isHalf(st, top.id)) return ids.length === 1 && canJoin(st, top.id, ids[0]);
     if (tc.head) return false;                                    // a category card closes its column
     return first.cat === tc.cat;                                  // a word or its category card onto a word
   }
@@ -490,12 +524,13 @@
       const col = st.cols[dst.i];
       const top = col[col.length - 1];
       if (top && st.cards[top.id].joker) st.jokers[top.id] = true;
-      if (top && isHalf(st, top.id) && ids.length === 1 && st.cards[ids[0]].pair === top.id) {
+      if (top && isHalf(st, top.id) && ids.length === 1 && canJoin(st, top.id, ids[0])) {
+        repair(st, top.id, ids[0]);
         // the halves join; the first half stands for the whole word
         const a = st.cards[top.id].part === 1 ? top.id : ids[0];
         col.pop();
         col.push({ id: a, up: true });
-        st.merged[a] = st.cards[a].pair;
+        st.merged[a] = pairOf(st, a);
       } else ids.forEach((id) => col.push({ id, up: true }));
     } else {
       const s = st.slots[dst.i];
@@ -1017,6 +1052,20 @@
 
     // long words shrink until the longest single word fits (phrases may wrap between words)
     const ruler = document.createElement('canvas').getContext('2d');
+    // hyphenation needs a dictionary the browser may not have: test it once on a long German word
+    const canHyphenate = (() => {
+      try {
+        const p = document.createElement('span');
+        p.lang = 'de';
+        p.textContent = 'Donaudampfschifffahrt';
+        p.style.cssText = 'position:absolute;visibility:hidden;width:60px;font:16px sans-serif;line-height:20px;hyphens:auto;-webkit-hyphens:auto;display:block';
+        document.body.append(p);
+        const ok = p.offsetHeight > 30;
+        p.remove();
+        return ok;
+      } catch (e) { return false; }
+    })();
+    const FIT_MIN = canHyphenate ? 9 : 7;
     function fitText() {
       for (const d of cardEls.values()) fitOne(d);
     }
@@ -1024,11 +1073,16 @@
       const w = d.querySelector('.lg-card__w');
       if (!w || !w.textContent) return;
       w.style.fontSize = '';
+      w.classList.remove('is-hy');
       const cs = getComputedStyle(w);
       ruler.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
       const need = Math.max(...w.textContent.split(/\s+/).map((s) => ruler.measureText(s).width));
       const avail = d.firstElementChild.clientWidth - 8;
-      if (need > avail) w.style.fontSize = `${Math.max(7, parseFloat(cs.fontSize) * avail / need).toFixed(1)}px`;
+      if (need <= avail) return;
+      // shrink, but not below FIT_MIN px: a word still too long is hyphenated instead (lang is set on the word)
+      const fs = parseFloat(cs.fontSize) * avail / need;
+      w.style.fontSize = `${Math.max(FIT_MIN, fs).toFixed(1)}px`;
+      if (fs < FIT_MIN) w.classList.add('is-hy');
     }
     // the web font may arrive after the first layout
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (st) fitText(); });
@@ -1543,7 +1597,7 @@
     };
   }
 
-  root.LinguaDeck = { normalize, validate, compact, sample, splitWord, SAMPLE_IDS, FORMAT, MIN_WORDS, MAX_WORDS, MAX_SEQ, MIN_CATS };
+  root.LinguaDeck = { normalize, validate, compact, sample, splitWord, addSamples, SAMPLE_IDS, FORMAT, MIN_WORDS, MAX_WORDS, MAX_SEQ, MIN_CATS };
   root.LinguaBlots = Blots;
   root.LinguaGame = { mount, PRICES, _engine: { deal, solve, newGame, legalMoves, doMove, draw, won, clone, addJoker, canMove, fits, DIFF } };
 })(window);

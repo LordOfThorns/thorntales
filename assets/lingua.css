@@ -236,6 +236,7 @@
 .lg-card.is-under .lg-card__face{ align-content: start; padding-top: calc(var(--ch) * .045); }
 /* an older card of the waste shows its word turned along the visible edge */
 .lg-card.is-edge .lg-card__face{ justify-items: start; padding-left: 2px; }
+.lg-card__w.is-hy{ hyphens: auto; -webkit-hyphens: auto; }
 .lg-card.is-edge .lg-card__w{
   writing-mode: vertical-rl;
   transform: rotate(180deg);
