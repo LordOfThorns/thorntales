@@ -4499,3 +4499,20 @@ a.ws-chip:hover{ border-color: var(--frost); }
 .alg-zlist li{ margin: 2px 0; break-inside: avoid; }
 .alg-zlist span{ display: inline-block; width: 14px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
 @media (max-width: 480px){ .alg-zlist{ columns: 1; } }
+
+/* =====================================================
+   КОНТАКТЫ (contacts.html, assets/contacts.js)
+   ===================================================== */
+.contacts{ display: grid; gap: 14px; }
+.contacts__text p{ margin: 0 0 10px; }
+.contacts__text p:last-child{ margin-bottom: 0; }
+.contacts__text a{ color: #c9a85a; overflow-wrap: anywhere; }
+.contacts__editor{ display: grid; gap: 8px; }
+.contacts__label{ margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.contacts__err{ margin: 0; color: #d77; }
+.contacts__acts{ display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* footer link to the contacts (layout.js) */
+.bottom__links{ display: inline; margin-left: 14px; }
+.bottom__links a{ color: var(--faint); font-size: 13px; }
+.bottom__links a:hover, .bottom__links a[aria-current]{ color: var(--muted); }

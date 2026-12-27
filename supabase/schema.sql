@@ -1059,3 +1059,37 @@ grant insert, update, delete on public.pn_boards, public.pn_lines to authenticat
 --                    Not part of the vault, so a re-import from Obsidian keeps them.
 alter table public.pn_lore add column if not exists gallery jsonb not null default '[]'::jsonb
   check (jsonb_typeof(gallery) = 'array' and pg_column_size(gallery) < 100000);
+
+-- =========================================================
+-- Site texts the admin writes on the site (2026-12-27, last block).
+-- key = page id ('contacts'); html = the text (RichEdit), tr = { en: {html}, de: {html} }.
+-- No row = the page shows its built-in default.
+-- =========================================================
+
+create table if not exists public.site_texts (
+  key        text primary key check (char_length(key) between 1 and 80),
+  html       text not null default '' check (char_length(html) <= 50000),
+  tr         jsonb not null default '{}'::jsonb check (pg_column_size(tr) < 100000),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.site_texts enable row level security;
+
+drop trigger if exists site_texts_touch on public.site_texts;
+create trigger site_texts_touch
+  before update on public.site_texts
+  for each row execute function public.touch_comment();
+
+drop policy if exists "site texts are public" on public.site_texts;
+create policy "site texts are public" on public.site_texts
+  for select using (true);
+
+drop policy if exists "admin writes site texts" on public.site_texts;
+create policy "admin writes site texts" on public.site_texts
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+revoke insert, update, delete on public.site_texts from anon, authenticated;
+grant select on public.site_texts to anon, authenticated;
+grant insert, update, delete on public.site_texts to authenticated;

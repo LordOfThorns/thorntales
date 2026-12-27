@@ -111,7 +111,7 @@
       tables[name] = await selectAll(name);
     }
     // newer tables: a missing one (SQL not run yet) does not stop the backup
-    for (const name of ['site_images', 'pn_volumes', 'pn_entries', 'pn_revisions', 'pn_marks', 'pn_lore', 'pn_lore_revisions', 'pn_trees', 'pn_boards', 'pn_lines']) {
+    for (const name of ['site_images', 'site_texts', 'pn_volumes', 'pn_entries', 'pn_revisions', 'pn_marks', 'pn_lore', 'pn_lore_revisions', 'pn_trees', 'pn_boards', 'pn_lines']) {
       try { tables[name] = await selectAll(name); } catch (e) { log(`${name}: ${e.message}`); }
     }
     const restricted = new Set(tables.tag_access.filter((r) => r.mode !== 'public').map((r) => r.tag));

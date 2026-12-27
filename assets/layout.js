@@ -22,6 +22,7 @@
     poetry:     { label: 'Стихи',          href: '/poetry.html',      parent: 'home', menu: true },
     projects:   { label: 'Проекты',        href: '/projects.html',    parent: 'home', menu: true },
     search:     { label: 'Поиск',          href: '/search.html',      parent: 'home', menu: true },
+    contacts:   { label: 'Контакты',       href: '/contacts.html',    parent: 'home' },
     mapGen:     { label: 'Генератор карт', href: '/terrain.html',     parent: 'projects' },
     randomGen:  { label: 'Генератор всего', href: '/random.html',     parent: 'projects' },
     lingua:     { label: 'Солитёр Лингва', href: '/lingua.html',      parent: 'projects' },
@@ -247,9 +248,20 @@
     }[ch]));
   }
 
+
+  // ---------- Footer: link to the contacts page ----------
+
+  function buildFooterLinks() {
+    const foot = document.querySelector('footer.bottom');
+    if (!foot || foot.querySelector('.bottom__links')) return;
+    const here = pageId === 'contacts' ? ' aria-current="page"' : '';
+    foot.insertAdjacentHTML('beforeend',
+      `<nav class="bottom__links"><a href="${SITE.contacts.href}"${here}>${escapeHtml(SITE.contacts.label)}</a></nav>`);
+  }
   buildNav();
   renderCrumbs();
   buildBackToTop();
+  buildFooterLinks();
 
   // ---------- Fetching data files ----------
   //
