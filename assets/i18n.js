@@ -1855,7 +1855,7 @@
       'zone.10': 'Hot and wet all year, rain nearly every day. The densest forest on Earth, in layers, with an enormous number of species. On Earth: the Amazon, the Congo, Indonesia.',
 
       'login.title': 'Sign in',
-      'login.sub': 'Accounts are handed out by the keeper of the tower. If you don’t have one, write to me.',
+      'login.sub': 'Accounts are handed out by the master of the Tower. If you don’t have one, write to me.',
       'login.email': 'Email',
       'login.password': 'Password',
       'login.submit': 'Sign in',
@@ -2813,11 +2813,11 @@
       'zone.10': 'Das ganze Jahr heiß und nass, Regen fast jeden Tag. Der dichteste Wald der Erde, in Stockwerken, mit einer riesigen Zahl von Arten. Auf der Erde: Amazonien, Kongo, Indonesien.',
 
       'login.title': 'Anmelden',
-      'login.sub': 'Konten vergibt der Hüter des Turms. Wenn du keins hast, schreib mir.',
+      'login.sub': 'Konten vergibt der Herr des Turms. Wenn Sie keins haben, schreiben Sie mir.',
       'login.email': 'E-Mail',
       'login.password': 'Passwort',
       'login.submit': 'Anmelden',
-      'login.empty': 'Gib E-Mail und Passwort ein.',
+      'login.empty': 'Geben Sie E-Mail und Passwort ein.',
       'login.progress': 'Anmeldung…',
       'login.bad': 'Falsche E-Mail oder falsches Passwort.',
       'login.failed': 'Anmeldung fehlgeschlagen: ',

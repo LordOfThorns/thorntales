@@ -17,7 +17,10 @@
   const tg = '<a href="https://t.me/drazboy">@drazboy</a>';
   const DEFAULT = {
     html: `<p>Как связаться с владельцем Башни:</p><p>mail: ${mail}<br>telegram: ${tg}</p>`,
-    tr: {},
+    tr: {
+      en: { html: `<p>How to reach the master of the Tower:</p><p>mail: ${mail}<br>telegram: ${tg}</p>` },
+      de: { html: `<p>So erreichen Sie den Herrn des Turms:</p><p>Mail: ${mail}<br>Telegram: ${tg}</p>` },
+    },
   };
 
   const textEl = document.getElementById('contactsText');
