@@ -4516,3 +4516,18 @@ a.ws-chip:hover{ border-color: var(--frost); }
 .bottom__links{ display: inline; margin-left: 14px; }
 .bottom__links a{ color: var(--faint); font-size: 13px; }
 .bottom__links a:hover, .bottom__links a[aria-current]{ color: var(--muted); }
+
+/* violets under the contacts (assets/violets.js): the ground strip and the canvas over the page */
+.violets{ height: 180px; margin: 10px 0 0; }
+.violets-sky{ position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 30; }
+
+/* a collection sheet burning away (assets/paper-burn.js) */
+.poetry-card.is-burning{
+  transition: none;
+  transform: translateY(-4px);
+  -webkit-mask: var(--burn-mask) var(--burn-mask-pos) / var(--burn-mask-size) no-repeat;
+  mask: var(--burn-mask) var(--burn-mask-pos) / var(--burn-mask-size) no-repeat;
+  -webkit-mask-clip: no-clip;
+  mask-clip: no-clip;
+}
+.paper-burn{ position: fixed; pointer-events: none; z-index: 20; }

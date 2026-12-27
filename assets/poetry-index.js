@@ -39,6 +39,24 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
     return;
   }
 
+  // A click sets the sheet on fire (paper-burn.js); the collection opens once it has burnt.
+  // Ctrl/Shift/middle clicks and reduced motion open the link as usual.
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  host.addEventListener('click', (e) => {
+    const card = e.target.closest('.poetry-card');
+    if (!card || !window.PaperBurn || calm.matches) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (card.classList.contains('is-burning')) return;
+    let x = e.clientX, y = e.clientY;
+    if (!e.detail) { const r = card.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; } // keyboard
+    PaperBurn.burn(card, x, y, () => location.assign(card.href));
+  });
+  // back from the collection (page restored from history): whole sheets again
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) host.querySelectorAll('.poetry-card.is-burning').forEach((c) => PaperBurn.reset(c));
+  });
+
   // Link to the tag access page, for the admin only
   if (window.Auth) {
     Auth.onChange(({ profile }) => {
