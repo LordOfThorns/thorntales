@@ -58,7 +58,7 @@
     // the ice crust: milky at the edges, almost clear glass in the middle
     const crust = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
     crust.addColorStop(0, FERN_DAY ? "rgba(255, 255, 255, .04)" : "rgba(170, 205, 240, .03)");
-    crust.addColorStop(1, FERN_DAY ? "rgba(255, 255, 255, .55)" : "rgba(190, 220, 250, .22)");
+    crust.addColorStop(1, FERN_DAY ? (card.classList.contains("pn-vol--cover") ? "rgba(245, 250, 255, .5)" : "rgba(255, 255, 255, .55)") : "rgba(190, 220, 250, .22)"); // by day a cover still gets a milky edge of ice
     ctx.fillStyle = crust;
     ctx.fillRect(0, 0, w, h);
 
@@ -86,6 +86,34 @@
       if (Math.min(dx, dy) > m * 0.28 && Math.random() < 0.85) continue;
       ctx.fillStyle = `rgba(240, 248, 255, ${rnd(0.15, 0.55)})`;
       ctx.fillRect(x, y, rnd(0.6, 1.5), rnd(0.6, 1.5));
+    }
+
+    // a sunny day over a cover (the picture shows through): the ice must be seen, so a pale
+    // icy glaze, a wide sun glare across the glass and sparkles where the sun catches the frost
+    if (FERN_DAY && card.classList.contains('pn-vol--cover')) {
+      ctx.fillStyle = 'rgba(225, 240, 255, .1)';
+      ctx.fillRect(0, 0, w, h);
+      const glare = ctx.createLinearGradient(w * 0.15, 0, w * 0.75, h);
+      glare.addColorStop(0.2, 'rgba(255, 255, 255, 0)');
+      glare.addColorStop(0.36, 'rgba(255, 253, 240, .26)');
+      glare.addColorStop(0.44, 'rgba(255, 255, 255, .08)');
+      glare.addColorStop(0.52, 'rgba(255, 253, 240, .16)');
+      glare.addColorStop(0.66, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = glare;
+      ctx.fillRect(0, 0, w, h);
+      // sparkles: a bright dot with a thin four-pointed star
+      for (let i = 0; i < (w * h) / 2600; i++) {
+        const x = rnd(0, w), y = rnd(0, h), s = rnd(1.5, 4.5), a = rnd(0.5, 0.95);
+        ctx.strokeStyle = `rgba(255, 255, 250, ${a * 0.7})`;
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(x - s, y); ctx.lineTo(x + s, y);
+        ctx.moveTo(x, y - s); ctx.lineTo(x, y + s);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 255, 255, ${a})`;
+        ctx.fillRect(x - 0.7, y - 0.7, 1.4, 1.4);
+      }
+      return;
     }
 
     // a cold sheen across the glass

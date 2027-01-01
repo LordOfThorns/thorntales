@@ -4677,7 +4677,7 @@ body[data-page="polarNight"]{
   background: linear-gradient(rgba(6, 9, 20, .5), rgba(6, 9, 20, .72)), var(--cover) center / cover no-repeat;
 }
 [data-pn="day"] .pn-vol--cover::before{
-  background: linear-gradient(rgba(215, 235, 252, .5), rgba(215, 235, 252, .62)), var(--cover) center / cover no-repeat;
+  background: linear-gradient(180deg, rgba(8, 22, 44, .62), rgba(8, 22, 44, .3) 50%, rgba(8, 22, 44, .16)), var(--cover) center / cover no-repeat;
 }
 .pn-cover-edit__row{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pn-cover-edit__pic{
@@ -4718,3 +4718,8 @@ body[data-page="polarNight"]{
 .site-nav__inner .pn-theme + .lang-switch{ margin-left: 0; }
 /* icicles fall when clicked (pn-frost.js) */
 .pn-icicle{ pointer-events: auto; cursor: pointer; transform-box: fill-box; transform-origin: 50% 0; }
+/* by day a cover stays a real picture: light text over a soft shade instead of a milky veil */
+[data-pn="day"] .pn-vol--cover .pn-vol__title{ color: #f4f9ff; text-shadow: 0 1px 8px rgba(0, 12, 30, .85); }
+[data-pn="day"] .pn-vol--cover .pn-vol__desc{ color: rgba(236, 245, 255, .95); text-shadow: 0 1px 6px rgba(0, 12, 30, .85); }
+[data-pn="day"] .pn-vol--cover .pn-vol__num{ color: rgba(205, 230, 252, .95); text-shadow: 0 1px 4px rgba(0, 12, 30, .8); }
+[data-pn="day"] .pn-vol--cover .pn-vol__count{ color: rgba(228, 240, 252, .9); text-shadow: 0 1px 4px rgba(0, 12, 30, .85); }
