@@ -4531,3 +4531,17 @@ a.ws-chip:hover{ border-color: var(--frost); }
   mask-clip: no-clip;
 }
 .paper-burn{ position: fixed; pointer-events: none; z-index: 20; }
+
+/* snow on the Polar Night front page (assets/snow.js): the canvas and room for the drifts */
+.pn-snow{ position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 30; }
+.pn-snow-floor{ pointer-events: none; }
+/* Polar Night: a clear starry night instead of the stained-glass sky of the other pages */
+body[data-page="polarNight"]{
+  /* the stars dimmed: they stay behind the snow */
+  background: linear-gradient(rgba(3, 4, 10, .5), rgba(3, 4, 10, .5)), #03040a url("./pn-stars-gold.webp") repeat;
+  background-attachment: fixed;
+}
+/* the moon in the Polar Night header (assets/moon.js) */
+.pn-page .top{ position: relative; }
+.pn-moon{ position: absolute; top: -6px; right: 0; width: 110px; height: 110px; pointer-events: none; }
+@media (max-width: 600px){ .pn-moon{ width: 76px; height: 76px; top: -4px; right: -6px; } }
