@@ -4543,7 +4543,8 @@ body[data-page="polarNight"]{
 }
 /* the moon in the Polar Night header (assets/moon.js) */
 .pn-page .top{ position: relative; }
-.pn-moon{ position: absolute; top: -6px; right: 0; width: 110px; height: 110px; pointer-events: none; }
+.pn-moon{ position: absolute; top: -6px; right: 0; width: 110px; height: 110px; cursor: pointer; border-radius: 50%; }
+.pn-moon:focus-visible{ outline: 1px solid var(--frost); outline-offset: -8px; }
 @media (max-width: 600px){ .pn-moon{ width: 76px; height: 76px; top: -4px; right: -6px; } }
 
 /* Polar Night volumes as frozen windows (assets/pn-frost.js): ice and frost ferns on the
@@ -4573,3 +4574,147 @@ body[data-page="polarNight"]{
   92%{ transform: translateY(1px) scale(1.15, 1.3); opacity: .9; }
   100%{ transform: translateY(70px) scale(.9); opacity: 0; }
 }
+
+/* ===== Polar Day: the light theme of the Polar Night pages (assets/pn-theme.js) =====
+   <html data-pn="day"> is set only on polar-night.html. A clear cold sky, deep blue ink,
+   frosted glass instead of dark panels. */
+[data-pn="day"]{
+  --ink: #0f2340;
+  --muted: rgba(15, 35, 64, .78);
+  --faint: rgba(15, 35, 64, .6);
+  --accent: rgba(40, 100, 170, .5);
+  --panel: rgba(240, 248, 255, .62);
+  --panel-border: rgba(30, 80, 140, .2);
+  color-scheme: light;
+}
+[data-pn="day"] .pn-page{ --frost: rgba(25, 85, 150, .75); --frost-dim: rgba(25, 85, 150, .3); }
+[data-pn="day"] body[data-page="polarNight"]{
+  background:
+    radial-gradient(900px 520px at 88% -4%, rgba(255, 250, 230, .75), rgba(255, 250, 230, 0) 60%),
+    linear-gradient(180deg, #4f93d6 0%, #7ab3e6 38%, #a9d0f1 72%, #c6e1f6 100%);
+  background-attachment: fixed;
+  background-color: #7ab3e6;
+}
+/* the menu, the crumbs, the footer */
+[data-pn="day"] .site-nav{ background: rgba(225, 240, 253, .72); border-bottom-color: rgba(30, 80, 140, .15); backdrop-filter: blur(6px); }
+[data-pn="day"] .site-nav__menu a:hover{ background: rgba(40, 100, 170, .12); }
+[data-pn="day"] .site-nav__menu a[aria-current="page"]{ background: rgba(40, 100, 170, .16); box-shadow: 0 0 0 1px rgba(40, 100, 170, .3) inset; }
+[data-pn="day"] .site-nav__brand-text{ color: var(--ink); }
+[data-pn="day"] .lang-switch{ border-color: rgba(30, 80, 140, .22); background: rgba(255, 255, 255, .35); }
+[data-pn="day"] .lang-switch button[aria-pressed="true"]{ background: rgba(40, 100, 170, .2); }
+[data-pn="day"] .site-nav__menu .nav-login, [data-pn="day"] .btn, [data-pn="day"] .text-langs__btn, [data-pn="day"] .rich__btn{
+  border-color: rgba(30, 80, 140, .28); background: rgba(255, 255, 255, .45);
+}
+[data-pn="day"] .btn:hover, [data-pn="day"] .rich__btn:hover{ background: rgba(255, 255, 255, .7); border-color: rgba(30, 80, 140, .45); }
+[data-pn="day"] .btn--primary, [data-pn="day"] .text-langs__btn[aria-pressed="true"], [data-pn="day"] .rich__btn[aria-pressed="true"]{
+  background: rgba(40, 100, 170, .22); border-color: rgba(30, 80, 140, .5);
+}
+[data-pn="day"] .btn--ghost{ background: transparent; border-color: transparent; }
+[data-pn="day"] .input{ border-color: rgba(30, 80, 140, .28); background: rgba(255, 255, 255, .7); }
+[data-pn="day"] .input:focus{ border-color: rgba(30, 90, 170, .6); box-shadow: 0 0 0 3px rgba(40, 110, 190, .18); }
+[data-pn="day"] .to-top{ background: rgba(235, 245, 255, .85); box-shadow: 0 10px 24px rgba(20, 60, 110, .2); }
+[data-pn="day"] .panel{ box-shadow: 0 14px 30px rgba(20, 60, 110, .14); }
+/* the volumes: frosted windows in daylight */
+[data-pn="day"] .pn-vol{
+  background: linear-gradient(160deg, rgba(255, 255, 255, .5), transparent 55%), rgba(200, 225, 246, .5);
+  border-color: rgba(255, 255, 255, .7);
+}
+[data-pn="day"] .pn-vol:hover, [data-pn="day"] .pn-vol:focus-visible{
+  background: linear-gradient(160deg, rgba(255, 255, 255, .62), transparent 60%), rgba(210, 232, 250, .62);
+  border-color: #fff;
+}
+[data-pn="day"] .pn-vol--old{ background: rgba(200, 225, 246, .4); }
+[data-pn="day"] .pn-vol__title, [data-pn="day"] .pn-vol--old .pn-vol__title{ color: #0b1d36; text-shadow: 0 0 8px rgba(235, 246, 255, .95); }
+[data-pn="day"] .pn-vol__desc{ color: #1b3558; text-shadow: 0 0 6px rgba(235, 246, 255, .9); }
+[data-pn="day"] .pn-vol__count{ color: rgba(15, 35, 64, .7); }
+[data-pn="day"] .pn-universe{ background: linear-gradient(90deg, rgba(255, 255, 255, .38), transparent 75%); }
+[data-pn="day"] .pn-universe__title, [data-pn="day"] .lore-text h2, [data-pn="day"] .lore-text th, [data-pn="day"] .rich__area th{ color: #0b1d36; }
+[data-pn="day"] .pn-status{ border-color: rgba(150, 105, 20, .6); color: #7a5410; }
+[data-pn="day"] .pn-status--members{ border-color: rgba(30, 90, 150, .5); color: #1d4f85; }
+[data-pn="day"] .pn-status--reviewers{ border-color: rgba(100, 70, 170, .5); color: #553a9a; }
+[data-pn="day"] .pn-labels{ border-color: rgba(30, 80, 140, .3); }
+/* contents, history, marks, popups */
+[data-pn="day"] .pn-toc__item a, [data-pn="day"] .pn-history__item{ background: rgba(255, 255, 255, .42); }
+[data-pn="day"] .pn-toc__item a:hover, [data-pn="day"] .pn-toc__item a:focus-visible,
+[data-pn="day"] .pn-history__item:hover{ background: rgba(255, 255, 255, .68); }
+[data-pn="day"] .pn-history__item.is-active{ background: rgba(255, 255, 255, .8); }
+[data-pn="day"] .pn-selbar, [data-pn="day"] .pn-pop{ background: rgba(240, 248, 255, .98); border-color: rgba(30, 80, 140, .4); box-shadow: 0 12px 28px rgba(20, 60, 110, .25); }
+[data-pn="day"] .pn-selbar button{ color: var(--ink); }
+[data-pn="day"] .pn-selbar button:hover{ background: rgba(40, 100, 170, .14); }
+[data-pn="day"] .pn-pop__title{ color: #1d4f85; }
+[data-pn="day"] .pn-mark{ border-bottom-color: rgba(150, 105, 20, .7); background: rgba(214, 160, 50, .14); }
+[data-pn="day"] .pn-mark--end::after{ color: #8a5f10; }
+[data-pn="day"] .pn-mark--members, [data-pn="day"] .pn-mark--public{ border-bottom-color: rgba(30, 90, 150, .7); background: rgba(60, 130, 200, .12); }
+[data-pn="day"] .pn-mark--members.pn-mark--end::after, [data-pn="day"] .pn-mark--public.pn-mark--end::after{ color: #1d4f85; }
+[data-pn="day"] .pn-lost__title{ color: #7a5410; }
+[data-pn="day"] .pn-history__count ins{ color: #1f7a3e; }
+[data-pn="day"] .pn-history__count del, [data-pn="day"] .pn-pop__del.is-sure{ color: #b03030; }
+[data-pn="day"] .pn-diff ins{ background: rgba(60, 170, 100, .22); color: #0d4a22; }
+[data-pn="day"] .pn-diff del{ background: rgba(210, 70, 70, .18); color: #7a1414; }
+/* the chapter text and the notes */
+[data-pn="day"] .text-body{ color: #10223d; }
+[data-pn="day"] .text-body a, [data-pn="day"] .lore-text a{ color: #1d57a0; }
+[data-pn="day"] .text-body blockquote, [data-pn="day"] .comment__quote{ border-left-color: rgba(30, 90, 150, .5); background: rgba(255, 255, 255, .3); }
+[data-pn="day"] .text-body hr{ background: linear-gradient(90deg, transparent, rgba(15, 35, 64, .35), transparent); }
+[data-pn="day"] .lore-text code{ background: rgba(255, 255, 255, .5); }
+[data-pn="day"] .lore-text th, [data-pn="day"] .rich__area th, [data-pn="day"] .lore-callout, [data-pn="day"] .rich__area aside{ background: rgba(255, 255, 255, .4); }
+[data-pn="day"] .lore-card__photo, [data-pn="day"] .lore-portrait__frame, [data-pn="day"] .lore-art__pic{
+  border-color: rgba(30, 80, 140, .25); background: radial-gradient(120% 90% at 50% 20%, rgba(255, 255, 255, .7), rgba(190, 218, 242, .9));
+}
+[data-pn="day"] .lore-card__initial{ color: rgba(25, 85, 150, .4); }
+/* comments */
+[data-pn="day"] .comments{ border-top-color: rgba(30, 80, 140, .18); }
+[data-pn="day"] .comments__toggle:hover{ background: rgba(255, 255, 255, .4); }
+[data-pn="day"] .comments__count, [data-pn="day"] .comment__badge{ background: rgba(40, 100, 170, .18); box-shadow: none; }
+[data-pn="day"] .comment__replies{ border-left-color: rgba(150, 105, 20, .3); }
+[data-pn="day"] .comments__note.is-error{ color: #b02040; }
+
+/* the line under "Fantasy cycle" on the Polar Night front page */
+.pn-tagline{ display: block; margin-top: 4px; font-style: italic; color: var(--faint); letter-spacing: .02em; }
+/* a volume cover (uploaded in the volume editor) under the ice of the card */
+.pn-vol--cover::before{
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(rgba(6, 9, 20, .5), rgba(6, 9, 20, .72)), var(--cover) center / cover no-repeat;
+}
+[data-pn="day"] .pn-vol--cover::before{
+  background: linear-gradient(rgba(215, 235, 252, .5), rgba(215, 235, 252, .62)), var(--cover) center / cover no-repeat;
+}
+.pn-cover-edit__row{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pn-cover-edit__pic{
+  width: 96px; height: 64px; border: 1px solid var(--frost-dim);
+  background: var(--cover, none) center / cover no-repeat, rgba(6, 9, 20, .5);
+}
+.pn-cover-edit__msg.is-error{ color: #ff9fb6; }
+/* the sun / moon button in the top menu of the Polar Night pages (pn-theme.js) */
+.pn-theme{
+  display: inline-grid; place-items: center; flex: none;
+  width: 32px; height: 32px; margin: 0 8px 0 auto; padding: 0;
+  border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%;
+  background: rgba(255, 255, 255, .03); color: var(--muted);
+  cursor: pointer; transition: color 140ms ease, background 140ms ease;
+}
+.pn-theme:hover{ color: var(--ink); background: rgba(255, 255, 255, .08); }
+.pn-theme svg{ width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.pn-theme svg circle, .pn-theme__moon{ fill: currentColor; stroke: none; }
+[data-pn="day"] .pn-theme{ border-color: rgba(30, 80, 140, .22); background: rgba(255, 255, 255, .35); }
+[data-pn="day"] .pn-theme:hover{ background: rgba(255, 255, 255, .6); }
+
+/* reading Polar Night: the text lies on a dim frosted panel, the stars and snow blurred under it */
+.pn-text{
+  max-width: 760px;
+  padding: 26px 30px;
+  background: rgba(4, 6, 14, .78);
+  border: 1px solid rgba(170, 215, 245, .12);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: rgba(236, 238, 250, .94);
+}
+[data-pn="day"] .pn-text{
+  background: rgba(244, 250, 255, .84);
+  border-color: rgba(255, 255, 255, .8);
+  box-shadow: 0 12px 30px rgba(20, 60, 110, .12);
+}
+@media (max-width: 600px){ .pn-text{ padding: 18px 16px; margin-left: -6px; margin-right: -6px; } }
+.site-nav__inner .pn-theme + .lang-switch{ margin-left: 0; }
+/* icicles fall when clicked (pn-frost.js) */
+.pn-icicle{ pointer-events: auto; cursor: pointer; transform-box: fill-box; transform-origin: 50% 0; }

@@ -4,7 +4,7 @@
    growing in from its edges (a canvas behind the text, thickest in the corners, thin in the
    middle so the title stays readable) and a row of icicles hanging from its lower edge
    (an SVG under the card, outside its cut corners); now and then a drop forms on a tip and
-   falls. The frost is drawn again when a card changes size.
+   falls. The frost is drawn again when a card changes size or the theme (pn-theme.js).
 */
 (function () {
   'use strict';
@@ -29,7 +29,7 @@
       ctx.lineTo(px, py);
       pts.push([px, py, a, i / steps]);
     }
-    ctx.strokeStyle = `rgba(225, 240, 255, ${alpha})`;
+    ctx.strokeStyle = FERN_DAY ? `rgba(255, 255, 255, ${Math.min(0.9, alpha * 2.6)})` : `rgba(225, 240, 255, ${alpha})`;
     ctx.lineWidth = Math.max(0.35, 0.95 - depth * 0.18);
     ctx.stroke();
     // side branches at about 60 degrees, shorter towards the tip
@@ -41,7 +41,9 @@
     }
   }
 
+  let FERN_DAY = false; // light theme of Polar Night (pn-theme.js): whiter, denser frost
   function drawFrost(cv) {
+    FERN_DAY = document.documentElement.dataset.pn === "day";
     const card = cv.parentElement;
     const w = card.clientWidth, h = card.clientHeight;
     if (!w || !h) return;
@@ -55,8 +57,8 @@
 
     // the ice crust: milky at the edges, almost clear glass in the middle
     const crust = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
-    crust.addColorStop(0, 'rgba(170, 205, 240, .03)');
-    crust.addColorStop(1, 'rgba(190, 220, 250, .22)');
+    crust.addColorStop(0, FERN_DAY ? "rgba(255, 255, 255, .04)" : "rgba(170, 205, 240, .03)");
+    crust.addColorStop(1, FERN_DAY ? "rgba(255, 255, 255, .55)" : "rgba(190, 220, 250, .22)");
     ctx.fillStyle = crust;
     ctx.fillRect(0, 0, w, h);
 
@@ -126,27 +128,57 @@
       const len = (r < 0.4 ? rnd(3, 9) : r < 0.86 ? rnd(10, 24) : rnd(26, H - 4)) * (r < 0.86 ? swell : 1);
       const half = 1.2 + len * rnd(0.09, 0.14);
       const bend = rnd(-1.2, 1.2);
-      parts.push(`M${x - half} 1 Q${x - half * 0.5} ${len * 0.55} ${x + bend} ${len} Q${x + half * 0.5} ${len * 0.55} ${x + half} 1 Z`);
-      if (len > 14) tips.push([x + bend, len]);
+      const i = parts.length;
+      parts.push({ i, x, half, len, d: `M${x - half} 1 Q${x - half * 0.5} ${len * 0.55} ${x + bend} ${len} Q${x + half * 0.5} ${len * 0.55} ${x + half} 1 Z` });
+      if (len > 14) tips.push([x + bend, len, i]);
       x -= half * 2 + rnd(0, 8);
     }
     d += `Q${(w + CUT) / 2} 4 ${CUT} 2.5 Z`;
     svg.innerHTML += `<path d="${d}" fill="url(#${id})"/>`
-      + parts.map((p) => `<path d="${p}" fill="url(#${id})" stroke="rgba(255,255,255,.35)" stroke-width=".5"/>`).join('');
+      // each icicle in its own group with a wider invisible hit box: a click knocks it down
+      + parts.map((p) => `<g class="pn-icicle" data-i="${p.i}"><rect x="${p.x - p.half - 3}" y="0" width="${p.half * 2 + 6}" height="${p.len + 4}" fill="transparent"/>`
+        + `<path d="${p.d}" fill="url(#${id})" stroke="rgba(255,255,255,.35)" stroke-width=".5"/></g>`).join('');
+    svg.addEventListener('click', (e) => { const g = e.target.closest('.pn-icicle'); if (g) fall(g, li); });
     li.appendChild(svg);
 
     // a drop now and then from the longer icicles
     if (reduce) return;
-    for (const [tx, ty] of tips) {
+    for (const [tx, ty, ti] of tips) {
       if (Math.random() < 0.5) continue;
       const drop = document.createElement('span');
       drop.className = 'pn-drop';
+      drop.dataset.i = ti;
       drop.style.left = `${tx}px`;
       drop.style.top = `calc(100% + ${ty - 1}px)`;
       drop.style.animationDelay = `${rnd(0, 14).toFixed(1)}s`;
       drop.style.animationDuration = `${rnd(9, 16).toFixed(1)}s`;
       li.appendChild(drop);
     }
+  }
+
+  // A clicked icicle breaks off and falls, turning a little, then grows back slowly
+  function fall(g, li) {
+    if (g.dataset.gone) return;
+    g.dataset.gone = '1';
+    li.querySelectorAll(`.pn-drop[data-i="${g.dataset.i}"]`).forEach((el) => { el.style.visibility = 'hidden'; });
+    const back = () => {
+      delete g.dataset.gone;
+      li.querySelectorAll(`.pn-drop[data-i="${g.dataset.i}"]`).forEach((el) => { el.style.visibility = ''; });
+    };
+    if (reduce || !g.animate) { g.style.opacity = '0'; setTimeout(() => { g.style.opacity = ''; back(); }, 20000); return; }
+    const turn = rnd(-40, 40), drift = rnd(-14, 14);
+    const drop = g.animate([
+      { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
+      { transform: `translate(${drift * 0.15}px, 3px) rotate(${turn * 0.05}deg)`, opacity: 1, offset: 0.12 }, // it gives way
+      { transform: `translate(${drift}px, 260px) rotate(${turn}deg)`, opacity: 0 },
+    ], { duration: 900, easing: 'cubic-bezier(.55, 0, .95, .5)', fill: 'forwards' });
+    drop.onfinish = () => {
+      setTimeout(() => {
+        drop.cancel();
+        const grow = g.animate([{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 5000, easing: 'ease-out' });
+        grow.onfinish = back;
+      }, rnd(18000, 35000));
+    };
   }
 
   // ---------- Dressing the cards ----------
@@ -177,6 +209,9 @@
       else { drawFrost(cv); icicles(card.parentElement, card); }
     }
   }
+
+  // the theme changed: draw the frost again in the other light
+  window.addEventListener('pn-theme', () => document.querySelectorAll('.pn-vol__frost').forEach(drawFrost));
 
   window.PNFrost = { dress };
 })();

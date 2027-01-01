@@ -134,6 +134,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   let isReviewer = false; // reviewers read the history of edits (the admin is one too)
   let vols = [];
   let entries = []; // list rows: no bodies (see LIST_COLS)
+  let covers = new Map(); // volume id -> cover picture URL (site_images 'pn-cover:<id>', bucket site-images)
 
   // Lists need titles only: bodies are fetched for the one entry that is open
   const LIST_COLS = 'id,volume_id,kind,num,title,status,updated_at,tr_en:tr->en->>title,tr_de:tr->de->>title';
@@ -147,12 +148,14 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
 
   async function loadLists() {
     if (db) {
-      const [v, e] = await Promise.all([
+      const [v, e, c] = await Promise.all([
         soft(db.from('pn_volumes').select('*').order('num'), 'volumes'),
         soft(db.from('pn_entries').select(LIST_COLS).order('num'), 'entries'),
+        soft(db.from('site_images').select('key, url').like('key', 'pn-cover:%'), 'covers'),
       ]);
       if (!v.error && !e.error) {
         vols = v.data;
+        covers = new Map((c.data || []).map((r) => [r.key.slice('pn-cover:'.length), r.url]));
         entries = e.data.map((r) => ({ ...r, tr: { en: { title: r.tr_en || '' }, de: { title: r.tr_de || '' } } }));
         return;
       }
@@ -182,6 +185,8 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   }
 
   const volById = (id) => vols.find((v) => v.id === id);
+  // the cover lies under the frost of the card (style.css .pn-vol--cover)
+  const coverStyle = (id) => (covers.has(id) ? ` style="--cover: url('${esc(covers.get(id).replace(/'/g, '%27'))}')"` : '');
   const entriesOf = (volId, kind) => entries
     .filter((x) => x.volume_id === volId && x.kind === kind && (isAdmin || x.status !== 'draft'))
     .sort((a, b) => a.num - b.num || a.title.localeCompare(b.title));
@@ -229,7 +234,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   // ---------- The cycle: all volumes ----------
 
   function cycle(note) {
-    header(t('nav.polarNight'), esc(t('polar.kind')));
+    header(t('nav.polarNight'), `${esc(t('polar.kind'))}<span class="pn-tagline">${esc(t('pn.tagline'))}</span>`);
     crumbs([]);
     const shown = vols.filter((v) => isAdmin || v.status !== 'draft');
     const card = (v) => {
@@ -237,7 +242,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       const desc = plain(ver.body).trim();
       const n = entriesOf(v.id, 'chapter').length;
       return `
-        <li><a class="pn-vol${isOld(v) ? ' pn-vol--old' : ''}" href="${esc(url(v.id))}">
+        <li><a class="pn-vol${isOld(v) ? ' pn-vol--old' : ''}${covers.has(v.id) ? ' pn-vol--cover' : ''}" href="${esc(url(v.id))}"${coverStyle(v.id)}>
           <span class="pn-vol__num">${esc(volLabel(v))}${statusMark(v)}</span>
           <span class="pn-vol__title">${esc(ver.title)}</span>
           ${desc ? `<span class="pn-vol__desc">${esc(desc.length > 220 ? `${desc.slice(0, 220)}…` : desc)}</span>` : ''}
@@ -681,7 +686,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   // rich: the notes on the universe (tables, callouts, pictures); extraTop: more fields
   // (HTML) under the number; onSave(d, formElements)
   function editorForm({ title, crumbsList, item, bodyKey, bodyLabel, numDefault, cancelHref, onSave, onDelete,
-    statuses = ['draft', 'members', 'public'], rich = false, extraTop = '', numLabel = t('pn.fieldNum') }) {
+    statuses = ['draft', 'members', 'public'], rich = false, extraTop = '', extraBottom = '', numLabel = t('pn.fieldNum') }) {
     const status = statuses.includes(item?.status) ? item.status : 'draft';
     const st = { v: {} };
     for (const l of LANGS) st.v[l] = { title: '', body: '' };
@@ -719,6 +724,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
           <span class="field__label">${esc(bodyLabel)}</span>
           <div class="text-edit__body"></div>
         </div>
+        ${extraBottom}
         <p class="poem-edit__error" hidden></p>
         <div class="poem-edit__actions">
           <button class="btn btn--primary" type="submit">${esc(t('pn.save'))}</button>
@@ -806,6 +812,18 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       numDefault: nextNum(vols.filter((v) => (v.section || 'main') === section)),
       cancelHref: vol ? url(vol.id) : url(),
       statuses: statusesFor({ section }),
+      // the cover: only for a volume that exists (its id names the picture)
+      extraBottom: vol ? `
+        <div class="field pn-cover-edit">
+          <span class="field__label">${esc(t('pn.cover'))}</span>
+          <div class="pn-cover-edit__row">
+            <span class="pn-cover-edit__pic"${coverStyle(vol.id)}></span>
+            <button class="btn" type="button" data-cover="up">${esc(t('pn.coverUpload'))}</button>
+            <button class="btn btn--ghost" type="button" data-cover="del"${covers.has(vol.id) ? '' : ' hidden'}>${esc(t('pn.coverRemove'))}</button>
+            <input type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          </div>
+          <span class="field__hint pn-cover-edit__msg">${esc(t('pn.coverHint'))}</span>
+        </div>` : '',
       async onSave(d) {
         let id = vol?.id;
         if (!id) {
@@ -830,6 +848,83 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
         location.href = url();
         return null;
       } : null,
+    });
+    if (vol) coverTools(vol);
+  }
+
+  // Cover of a volume: uploaded at once (not with "Save"), shrunk to WebP, kept in site_images
+  function coverTools(vol) {
+    const box = root.querySelector('.pn-cover-edit');
+    if (!box) return;
+    const key = `pn-cover:${vol.id}`;
+    const folder = `pn-covers/${vol.id}`;
+    const file = box.querySelector('input[type=file]');
+    const del = box.querySelector('[data-cover="del"]');
+    const msg = box.querySelector('.pn-cover-edit__msg');
+    const pic = box.querySelector('.pn-cover-edit__pic');
+    const say = (text, bad) => { msg.textContent = text; msg.classList.toggle('is-error', !!bad); };
+    const show = (u) => {
+      if (u) covers.set(vol.id, u); else covers.delete(vol.id);
+      pic.style.setProperty('--cover', u ? `url('${u.replace(/'/g, '%27')}')` : '');
+      del.hidden = !u;
+    };
+    const bucket = () => db.storage.from('site-images');
+    const clean = async (keep) => {
+      const { data } = await bucket().list(folder);
+      const old = (data || []).map((o) => `${folder}/${o.name}`).filter((p) => p !== keep);
+      if (old.length) await bucket().remove(old);
+    };
+    box.addEventListener('click', async (e) => {
+      const act = e.target.closest('[data-cover]')?.dataset.cover;
+      if (act === 'up') file.click();
+      if (act === 'del') {
+        say(t('home.coverSaving'));
+        const { error } = await db.from('site_images').delete().eq('key', key);
+        if (error) { say(`${t('home.coverFailed')} ${error.message}`, true); return; }
+        await clean(null);
+        show('');
+        say(t('pn.coverHint'));
+      }
+    });
+    file.addEventListener('change', async () => {
+      const f = file.files[0];
+      file.value = '';
+      if (!f) return;
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { say(t('home.coverNeedImage'), true); return; }
+      say(t('home.coverSaving'));
+      try {
+        const blob = await shrink(f, 1400, 1400);
+        const path = `${folder}/${Date.now()}.webp`;
+        const up = await bucket().upload(path, blob, { contentType: 'image/webp', upsert: false });
+        if (up.error) throw up.error;
+        const u = bucket().getPublicUrl(path).data.publicUrl;
+        const { error } = await db.from('site_images').upsert({ key, url: u });
+        if (error) throw error;
+        await clean(path);
+        show(u);
+        say(t('pn.coverHint'));
+      } catch (err) {
+        console.error(err);
+        say(`${t('home.coverFailed')} ${err.message || err}`, true);
+      }
+    });
+  }
+
+  // a picture file -> WebP blob no larger than w x h
+  function shrink(f, w, h) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, w / img.naturalWidth, h / img.naturalHeight);
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.naturalWidth * k);
+        cv.height = Math.round(img.naturalHeight * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(img.src);
+        cv.toBlob((b) => (b ? resolve(b) : reject(new Error('webp'))), 'image/webp', 0.86);
+      };
+      img.onerror = () => reject(new Error('image'));
+      img.src = URL.createObjectURL(f);
     });
   }
 
