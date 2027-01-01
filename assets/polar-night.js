@@ -275,6 +275,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
         <h2 class="pn-universe__title"><a href="${esc(`${location.pathname}?ws`)}">${esc(t('ws.title'))}</a></h2>
         <p class="pn-universe__text">${esc(t('ws.intro'))}</p>
       </section>` : ''}`;
+    if (window.PNFrost) PNFrost.dress(root); // frost and icicles on the volumes (pn-frost.js)
   }
 
   // ---------- One volume: contents ----------

@@ -1,0 +1,182 @@
+/* pn-frost.js — the volumes of Polar Night as frozen windows (polar-night.js, the cycle page).
+
+   PNFrost.dress(root) gives every volume card (.pn-vol) a crust of ice with frost ferns
+   growing in from its edges (a canvas behind the text, thickest in the corners, thin in the
+   middle so the title stays readable) and a row of icicles hanging from its lower edge
+   (an SVG under the card, outside its cut corners); now and then a drop forms on a tip and
+   falls. The frost is drawn again when a card changes size.
+*/
+(function () {
+  'use strict';
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const CUT = 18; // the cut corners of .pn-vol (clip-path in style.css)
+
+  // ---------- Frost ferns ----------
+
+  function fern(ctx, x, y, ang, len, depth, alpha) {
+    if (len < 2 || depth > 4) return;
+    const steps = Math.max(2, Math.round(len / 5));
+    let px = x, py = y, a = ang;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    const pts = [];
+    for (let i = 1; i <= steps; i++) {
+      a += rnd(-0.12, 0.12);
+      px += Math.cos(a) * len / steps;
+      py += Math.sin(a) * len / steps;
+      ctx.lineTo(px, py);
+      pts.push([px, py, a, i / steps]);
+    }
+    ctx.strokeStyle = `rgba(225, 240, 255, ${alpha})`;
+    ctx.lineWidth = Math.max(0.35, 0.95 - depth * 0.18);
+    ctx.stroke();
+    // side branches at about 60 degrees, shorter towards the tip
+    for (const [bx, by, ba, k] of pts) {
+      if (Math.random() < 0.15) continue;
+      const side = len * (1 - k) * rnd(0.3, 0.55);
+      fern(ctx, bx, by, ba + rnd(0.9, 1.2), side, depth + 1, alpha * 0.85);
+      if (Math.random() < 0.8) fern(ctx, bx, by, ba - rnd(0.9, 1.2), side, depth + 1, alpha * 0.85);
+    }
+  }
+
+  function drawFrost(cv) {
+    const card = cv.parentElement;
+    const w = card.clientWidth, h = card.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+
+    // the ice crust: milky at the edges, almost clear glass in the middle
+    const crust = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+    crust.addColorStop(0, 'rgba(170, 205, 240, .03)');
+    crust.addColorStop(1, 'rgba(190, 220, 250, .22)');
+    ctx.fillStyle = crust;
+    ctx.fillRect(0, 0, w, h);
+
+    // ferns grow in from the edges; more of them and longer near the corners
+    const m = Math.min(w, h);
+    const seeds = Math.round((w + h) / 3.5);
+    for (let i = 0; i < seeds; i++) {
+      const edge = Math.floor(Math.random() * 4);
+      const t = Math.random();
+      const corner = Math.pow(Math.abs(t - 0.5) * 2, 3); // 0 in the middle of an edge, 1 at a corner
+      let x, y, ang;
+      if (edge === 0) { x = t * w; y = 0; ang = Math.PI / 2; }
+      else if (edge === 1) { x = w; y = t * h; ang = Math.PI; }
+      else if (edge === 2) { x = t * w; y = h; ang = -Math.PI / 2; }
+      else { x = 0; y = t * h; ang = 0; }
+      if (Math.random() > 0.35 + corner * 0.65) continue;
+      const len = m * rnd(0.05, 0.16) * (0.5 + corner * 2.2);
+      fern(ctx, x, y, ang + rnd(-0.9, 0.9), len, 0, rnd(0.1, 0.24));
+    }
+
+    // glints of hoarfrost
+    for (let i = 0; i < (w * h) / 900; i++) {
+      const x = rnd(0, w), y = rnd(0, h);
+      const dx = Math.min(x, w - x), dy = Math.min(y, h - y);
+      if (Math.min(dx, dy) > m * 0.28 && Math.random() < 0.85) continue;
+      ctx.fillStyle = `rgba(240, 248, 255, ${rnd(0.15, 0.55)})`;
+      ctx.fillRect(x, y, rnd(0.6, 1.5), rnd(0.6, 1.5));
+    }
+
+    // a cold sheen across the glass
+    const sheen = ctx.createLinearGradient(0, 0, w, h);
+    sheen.addColorStop(0.18, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(0.26, 'rgba(230, 242, 255, .07)');
+    sheen.addColorStop(0.34, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // ---------- Icicles ----------
+
+  function icicles(li, card) {
+    const w = card.clientWidth;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const H = 46;
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'pn-icicles');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('viewBox', `0 0 ${w} ${H}`);
+    svg.setAttribute('width', w);
+    svg.setAttribute('height', H);
+    const id = `ice${Math.random().toString(36).slice(2, 8)}`;
+    svg.innerHTML = `<defs>
+      <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="rgba(150,190,230,.55)"/>
+        <stop offset=".45" stop-color="rgba(235,245,255,.92)"/>
+        <stop offset="1" stop-color="rgba(140,180,225,.5)"/>
+      </linearGradient></defs>`;
+    // a thin rim of ice along the edge, then the icicles under it
+    let d = `M${CUT} 0 L${w} 0 L${w} 2.5 `;
+    const tips = [];
+    let x = w - rnd(4, 10);
+    const phase = rnd(0, 6.28);
+    const parts = [];
+    while (x > CUT + 6) {
+      const swell = 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(x * 0.045 + phase) * Math.sin(x * 0.013 + phase * 2)); // icicles grow in clusters
+      const r = Math.random();
+      const len = (r < 0.4 ? rnd(3, 9) : r < 0.86 ? rnd(10, 24) : rnd(26, H - 4)) * (r < 0.86 ? swell : 1);
+      const half = 1.2 + len * rnd(0.09, 0.14);
+      const bend = rnd(-1.2, 1.2);
+      parts.push(`M${x - half} 1 Q${x - half * 0.5} ${len * 0.55} ${x + bend} ${len} Q${x + half * 0.5} ${len * 0.55} ${x + half} 1 Z`);
+      if (len > 14) tips.push([x + bend, len]);
+      x -= half * 2 + rnd(0, 8);
+    }
+    d += `Q${(w + CUT) / 2} 4 ${CUT} 2.5 Z`;
+    svg.innerHTML += `<path d="${d}" fill="url(#${id})"/>`
+      + parts.map((p) => `<path d="${p}" fill="url(#${id})" stroke="rgba(255,255,255,.35)" stroke-width=".5"/>`).join('');
+    li.appendChild(svg);
+
+    // a drop now and then from the longer icicles
+    if (reduce) return;
+    for (const [tx, ty] of tips) {
+      if (Math.random() < 0.5) continue;
+      const drop = document.createElement('span');
+      drop.className = 'pn-drop';
+      drop.style.left = `${tx}px`;
+      drop.style.top = `calc(100% + ${ty - 1}px)`;
+      drop.style.animationDelay = `${rnd(0, 14).toFixed(1)}s`;
+      drop.style.animationDuration = `${rnd(9, 16).toFixed(1)}s`;
+      li.appendChild(drop);
+    }
+  }
+
+  // ---------- Dressing the cards ----------
+
+  const seen = new WeakMap();
+  const ro = 'ResizeObserver' in window ? new ResizeObserver((items) => {
+    for (const it of items) {
+      const card = it.target;
+      const w = `${Math.round(card.clientWidth)}x${Math.round(card.clientHeight)}`;
+      if (seen.get(card) === w) continue;
+      seen.set(card, w);
+      drawFrost(card.querySelector('.pn-vol__frost'));
+      const li = card.parentElement;
+      li.querySelectorAll('.pn-icicles, .pn-drop').forEach((el) => el.remove());
+      icicles(li, card);
+    }
+  }) : null;
+
+  function dress(root) {
+    for (const card of root.querySelectorAll('.pn-vol')) {
+      if (card.querySelector('.pn-vol__frost')) continue;
+      const cv = document.createElement('canvas');
+      cv.className = 'pn-vol__frost';
+      cv.setAttribute('aria-hidden', 'true');
+      card.prepend(cv);
+      card.parentElement.classList.add('pn-vol-li');
+      if (ro) ro.observe(card);
+      else { drawFrost(cv); icicles(card.parentElement, card); }
+    }
+  }
+
+  window.PNFrost = { dress };
+})();
