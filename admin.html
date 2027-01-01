@@ -24,6 +24,22 @@
         <pre class="admin__log" id="backupLog" aria-live="polite"></pre>
       </section>
 
+      <section class="panel" id="restore">
+        <h2 class="panel__title" data-i18n="restore.title">Восстановить из бэкапа</h2>
+        <p class="admin__text" data-i18n="restore.text"></p>
+        <p class="admin__text admin__text--muted" data-i18n="restore.help"></p>
+        <label class="btn btn--ghost">
+          <span data-i18n="restore.pick">Открыть бэкап</span>
+          <input type="file" id="restoreFile" accept=".zip,.json" hidden>
+        </label>
+        <div class="field" id="restorePick" hidden>
+          <label class="field__label" for="restoreModule" data-i18n="restore.module">Что восстановить</label>
+          <select class="input" id="restoreModule"></select>
+        </div>
+        <pre class="admin__log" id="restoreLog" aria-live="polite"></pre>
+        <button class="btn" type="button" id="restoreBtn" data-i18n="restore.apply" hidden>Восстановить</button>
+      </section>
+
       <section class="panel">
         <h2 class="panel__title" data-i18n="admin.tagsTitle">Доступ к стихам</h2>
         <p class="admin__text" data-i18n="admin.tagsText"></p>
@@ -42,12 +58,13 @@
     </footer>
   </main>
 
-  <script src="/assets/i18n.js?v=79"></script>
+  <script src="/assets/i18n.js?v=80"></script>
   <script src="/assets/layout.js?v=11"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
   <script src="/assets/auth.js?v=2"></script>
   <script src="/assets/rich-editor.js?v=2"></script>
-  <script src="/assets/poetry-data.js?v=4"></script>
-  <script src="/assets/admin.js?v=8"></script>
+  <script src="/assets/poetry-data.js?v=5"></script>
+  <script src="/assets/admin.js?v=9"></script>
+  <script src="/assets/admin-restore.js?v=1"></script>
 </body>
 </html>

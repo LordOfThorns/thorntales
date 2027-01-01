@@ -26,10 +26,11 @@
       "href": "./poems.html?cat=no-title-2023"
     },
     {
-      "id": "cursed-year",
-      "label": "Проклятый год",
+      "id": "hole",
+      "aliases": ["cursed-year"],
+      "label": "Дыра",
       "desc": "2022 год.<br>- Здравствуй, Дыра, как поживаешь? - спросил будничным тоном я, чтобы узнать, сколько еще ей осталось.<br>Дыра кричала:<br>- ПРЕКРАТИ ПРЕКРАТИ ХВАТИТ",
-      "href": "./poems.html?cat=cursed-year"
+      "href": "./poems.html?cat=hole"
     },
     {
       "id": "in-the-dark",

@@ -1093,3 +1093,48 @@ create policy "admin writes site texts" on public.site_texts
 revoke insert, update, delete on public.site_texts from anon, authenticated;
 grant select on public.site_texts to anon, authenticated;
 grant insert, update, delete on public.site_texts to authenticated;
+
+-- =========================================================
+-- Renaming a poetry collection id (2027-01-01, last block).
+-- The txt files are renamed in the repository and catalogs.json keeps the old id in
+-- "aliases" (old links lead to the new address). This moves the site data to the new id:
+-- site edits of the poems, the collection name and picture, comments under the poems.
+--   select public.rename_catalog('cursed-year', 'hole');
+-- For the SQL editor only: site users cannot call it. A row the site already saved under
+-- the new id wins over the old one. Running it twice changes nothing.
+-- =========================================================
+
+create or replace function public.rename_catalog(old_id text, new_id text)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+declare
+  n_poems int;
+  n_cat int;
+  n_comments int;
+begin
+  delete from public.poem_edits o
+    where o.catalog = old_id
+      and exists (select 1 from public.poem_edits n where n.catalog = new_id and n.poem_id = o.poem_id);
+  update public.poem_edits set catalog = new_id where catalog = old_id;
+  get diagnostics n_poems = row_count;
+
+  delete from public.catalog_edits
+    where catalog = old_id and exists (select 1 from public.catalog_edits where catalog = new_id);
+  update public.catalog_edits set catalog = new_id where catalog = old_id;
+  get diagnostics n_cat = row_count;
+
+  -- moving a comment is not editing it: keep its updated_at
+  alter table public.comments disable trigger comments_touch;
+  update public.comments
+    set thread = 'poem/' || new_id || '/' || substr(thread, char_length('poem/' || old_id || '/') + 1)
+    where thread like 'poem/' || old_id || '/%';
+  get diagnostics n_comments = row_count;
+  alter table public.comments enable trigger comments_touch;
+
+  return format('poems: %s, collection: %s, comments: %s', n_poems, n_cat, n_comments);
+end;
+$$;
+
+revoke all on function public.rename_catalog(text, text) from public, anon, authenticated;

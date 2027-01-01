@@ -11,10 +11,13 @@
      full/data/...      the same with everything, hidden poems and texts included
      full/supabase/<table>.json   raw rows of every table (comments, profiles, ...)
      full/pn-lore/img/..., photo/..., art/...   maps, portraits and illustrations of the Polar Night notes
+     full/site-images/<key>.<ext>, full/avatars/<user id>.<ext>   pictures from public buckets
 
    A poem saved on the site is HTML; in a txt file it gets "format: html" unless it is
    plain text (only line breaks). Poems with a restricted tag that exist only in a txt
    file are first saved to poem_edits, so they stay on the site once the file drops them.
+   Rows of a renamed collection saved under one of its old ids ("aliases" in catalogs.json)
+   go with the collection. Restoring one part of a backup: admin-restore.js.
 */
 (async function () {
   'use strict';
@@ -27,6 +30,21 @@
 
   const SECTIONS = ['stories', 'tales', 'repatriate', 'dreams', 'chatter', 'other'];
   const LANGS = ['ru', 'en', 'de'];
+  // Primary keys: rows are read page by page in this order, so no row is skipped or
+  // read twice; the restore matches rows by them
+  const KEYS = {
+    profiles: ['id'], comments: ['id'], poem_edits: ['catalog', 'poem_id'], catalog_edits: ['catalog'],
+    text_edits: ['section', 'text_id'], tag_access: ['tag'], tag_readers: ['tag', 'user_id'],
+    site_images: ['key'], site_texts: ['key'], pn_volumes: ['id'], pn_entries: ['id'], pn_revisions: ['id'],
+    pn_marks: ['id'], pn_lore: ['id'], pn_lore_revisions: ['id'], pn_trees: ['id'], pn_boards: ['id'], pn_lines: ['id'],
+  };
+
+  // Shared with admin-restore.js (function declarations are hoisted, so this runs before
+  // the first await and the restore script finds it)
+  window.AdminKit = {
+    SECTIONS, LANGS, KEYS, selectAll, fetchText, fetchJson, fetchBytes, fromFile, toPoem, serializePoems,
+    plain, escapeHtml, saveBlob,
+  };
 
   if (!window.Auth) { sub.textContent = t('poems.loadFailed'); return; }
   const db = Auth.client;
@@ -120,11 +138,27 @@
     // ----- poetry -----
     log(t('admin.stepPoetry'));
     const catalogsJson = await fetchJson('./data/poetry/catalogs.json');
-    const catEdits = new Map(tables.catalog_edits.map((r) => [r.catalog, r]));
+    // a renamed collection: rows under an old id (rename_catalog() not run yet) go with it
+    const canon = new Map();
+    for (const c of catalogsJson.catalogs || []) for (const id of [...(c.aliases || []), c.id]) canon.set(id, c.id);
+    const catEdits = new Map();
+    for (const r of tables.catalog_edits) {
+      const id = canon.get(r.catalog) || r.catalog;
+      if (!catEdits.has(id) || r.catalog === id) catEdits.set(id, r);
+    }
     const editsByCat = new Map();
     for (const r of tables.poem_edits) {
-      if (!editsByCat.has(r.catalog)) editsByCat.set(r.catalog, new Map());
-      editsByCat.get(r.catalog).set(r.poem_id, r);
+      const id = canon.get(r.catalog) || r.catalog;
+      if (!editsByCat.has(id)) editsByCat.set(id, new Map());
+      const m = editsByCat.get(id);
+      if (!m.has(r.poem_id) || r.catalog === id) m.set(r.poem_id, r);
+    }
+    // rows of a collection or a book the site does not have: only the raw tables keep them
+    for (const id of new Set([...tables.poem_edits, ...tables.catalog_edits].map((r) => r.catalog))) {
+      if (!canon.has(id)) log(t('admin.orphans', { what: id }));
+    }
+    for (const s of new Set(tables.text_edits.map((r) => r.section))) {
+      if (!SECTIONS.includes(s)) log(t('admin.orphans', { what: s }));
     }
 
     let saved = 0;
@@ -150,13 +184,14 @@
       add(`full/data/poetry/${c.id}.txt`, serializePoems(poems));
       add(`site/data/poetry/${c.id}.txt`, serializePoems(poems.filter((p) => !isHidden(p.tags))));
 
-      // Translations: <cat>.<lang>.txt from the file, site translations (tr) win
+      // Translations: <cat>.<lang>.txt from the file, site translations (tr) win — as on the
+      // page, only one with a text: a title alone does not replace the file translation
       for (const l of LANGS) {
         const trRaw = await fetchText(`./data/poetry/${encodeURIComponent(c.id)}.${l}.txt`);
         const byId = new Map(PoetryData.parseTxt(trRaw || '').map(fromFile).map((p) => [p.id, p]));
         for (const p of poems) {
           const e = edits.get(p.id)?.tr?.[l];
-          if (e && (e.title || plain(e.body))) {
+          if (e && plain(e.body)) {
             byId.set(p.id, toPoem({ id: p.id, date: p.date, title: e.title || '', html: e.body, tags: [] }));
           }
         }
@@ -255,6 +290,16 @@
       add(`full/site-images/${r.key.replace(/[^a-z0-9_-]+/gi, '-')}.${ext}`, img);
     }
 
+    // ----- avatars of the readers (public bucket avatars) -----
+    const withAvatar = tables.profiles.filter((r) => r.avatar_url);
+    if (withAvatar.length) log(t('admin.stepAvatars', { n: withAvatar.length }));
+    for (const r of withAvatar) {
+      const img = await fetchBytes(r.avatar_url);
+      if (!img) continue;
+      const ext = (r.avatar_url.match(/\.(webp|png|gif|jpe?g)(\?|$)/i) || [0, 'webp'])[1].toLowerCase();
+      add(`full/avatars/${r.id}.${ext}`, img);
+    }
+
     // ----- Polar Night notes: maps in the texts and portraits (private bucket pn-lore) -----
     if (tables.pn_lore && db.storage) {
       const paths = new Set();
@@ -339,19 +384,23 @@
       'site/  - the public data folder with all site edits applied, without hidden poems,',
       '         hidden texts and not public Polar Night. tools/apply-backup.cmd copies it over data/.',
       'full/  - everything: the same files with hidden poems and texts, pictures replaced on the',
-      '         site (full/site-images), maps and portraits of the Polar Night notes',
-      '         (full/pn-lore) and every Supabase',
-      '         table as JSON (full/supabase). Keep it private.',
+      '         site (full/site-images), avatars (full/avatars), maps and portraits of the Polar',
+      '         Night notes (full/pn-lore) and every Supabase table as JSON (full/supabase).',
+      '         Keep it private. One part of it can be put back on the site on admin.html.',
       '',
     ].join('\n');
   }
 
   // ---------- Data helpers ----------
 
-  async function selectAll(table) {
+  // every row of a table, page by page in key order; where(query) narrows it down
+  async function selectAll(table, where) {
     const rows = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await db.from(table).select('*').range(from, from + 999);
+      let q = Auth.client.from(table).select('*');
+      if (where) q = where(q);
+      for (const k of KEYS[table] || []) q = q.order(k);
+      const { data, error } = await q.range(from, from + 999);
       if (error) throw new Error(`${table}: ${error.message}`);
       rows.push(...(data || []));
       if (!data || data.length < 1000) return rows;
@@ -378,7 +427,9 @@
     }
   }
 
-  const plain = (html) => (window.RichEdit ? RichEdit.plain(html || '') : String(html || '')).trim();
+  function plain(html) {
+    return (window.RichEdit ? RichEdit.plain(html || '') : String(html || '')).trim();
+  }
 
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[ch]));

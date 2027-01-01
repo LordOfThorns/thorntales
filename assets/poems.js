@@ -7,6 +7,9 @@
    Site edits: table public.poem_edits (supabase/schema.sql). A row replaces the poem
    with the same id from the txt file, or adds a new poem if the file has no such id.
    Only the admin (profiles.is_admin) can write there; the editor shows only for them.
+
+   A renamed collection keeps its old ids in catalogs.json "aliases": such a link is sent
+   on to the new id (the site data moves with rename_catalog() in supabase/schema.sql).
 */
 // SiteFetch.get comes from layout.js; right after a deploy the browser may still run an
 // older cached layout.js without it, so fall back to a plain fetch with the same answers.
@@ -58,11 +61,20 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
 
   try {
     const [raw, cats, editRows, hidden] = await Promise.all([
-      fetchText(`${dataDir}${encodeURIComponent(cat)}.txt`, true),
+      // an old id has no file: the error waits until we know it is not a renamed collection
+      fetchText(`${dataDir}${encodeURIComponent(cat)}.txt`, true).catch(e => e),
       PoetryData.catalogs(),
       loadEdits(),
       PoetryData.hiddenPoems(),
     ]);
+
+    // An old id of a renamed collection ("aliases" in catalogs.json): go to its new address
+    const renamed = cats.find(x => (x.aliases || []).includes(cat));
+    if (renamed) {
+      location.replace(`${location.pathname}?cat=${encodeURIComponent(renamed.id)}${location.hash}`);
+      return;
+    }
+    if (raw instanceof Error) throw raw;
 
     catalogs = cats;
     catIndex = catalogs.findIndex(x => x.id === cat);

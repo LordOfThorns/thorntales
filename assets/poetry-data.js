@@ -30,7 +30,8 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
     ]);
     const edits = new Map(rows.map((r) => [r.catalog, r]));
     return (json.catalogs || []).map((c) => {
-      const e = edits.get(c.id);
+      // a renamed collection: its row may still carry an old id until rename_catalog() is run
+      const e = edits.get(c.id) || (c.aliases || []).map((a) => edits.get(a)).find(Boolean);
       if (!e) return { ...c };
       // The site edit is written in Russian: it replaces the base fields only,
       // translations from catalogs.json (c.i18n) still win in their languages
