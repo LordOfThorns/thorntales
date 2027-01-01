@@ -74,7 +74,9 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   // "old versions of the books": early drafts, never public (see schema.sql)
   const isOld = (vol) => vol.section === 'old';
   const volLabel = (vol) => (isOld(vol) ? t('pn.oldLabel') : t('pn.volume', { n: roman(vol.num) }));
-  const entryLabel = (x) => (x.kind === 'note' ? t('pn.note') : t('pn.chapterN', { n: x.num }));
+  // a chapter numbered 0 is a prologue: it goes before chapter 1 and its title says what it is
+  const entryLabel = (x) => (x.kind === 'note' ? t('pn.note') : x.num === 0 ? '' : t('pn.chapterN', { n: x.num }));
+  const metaOf = (vol, x) => [volLabel(vol), entryLabel(x)].filter(Boolean).map(esc).join(' · ');
 
   // Title / body in the reader's language when translated, else the Russian original
   function version(x, l = siteLang, bodyKey = 'body') {
@@ -287,7 +289,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       if (!items.length) return `<p class="text-note">${esc(t(kind === 'note' ? 'pn.noNotes' : 'pn.noChapters'))}</p>`;
       return `<ol class="pn-toc${kind === 'note' ? ' pn-toc--notes' : ''}">${items.map((x) => `
         <li class="pn-toc__item is-${esc(x.status || 'public')}"><a href="${esc(url(vol.id, x.id))}">
-          ${kind === 'chapter' ? `<span class="pn-toc__num">${esc(String(x.num))}</span>` : ''}
+          ${kind === 'chapter' ? `<span class="pn-toc__num">${x.num === 0 ? "" : esc(String(x.num))}</span>` : ''}
           <span class="pn-toc__title">${esc(version(x).title)}</span>${statusMark(x)}
         </a></li>`).join('')}</ol>`;
     };
@@ -330,7 +332,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       const admin = `${isAdmin ? `
         <a class="poem__edit-btn" href="${esc(url(vol.id, x.id, { edit: '' }))}">${esc(t('pn.edit'))}</a>` : ''}${isReviewer ? `
         <a class="poem__edit-btn" href="${esc(url(vol.id, x.id, { history: '' }))}">${esc(t('pn.history'))}</a>` : ''}`;
-      header(v.title, `<span class="text-meta">${esc(volLabel(vol))} · ${esc(entryLabel(x))}</span>${statusMark(x)} ${langControl} ${admin}`);
+      header(v.title, `<span class="text-meta">${metaOf(vol, x)}</span>${statusMark(x)} ${langControl} ${admin}`);
       crumbs([{ label: volTitle, href: url(vol.id) }, { label: v.title }]);
       root.innerHTML = `
         <article class="text-body pn-text" lang="${v.lang}">${sanitize(v.body)}</article>
@@ -695,7 +697,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
         <div class="text-edit__row">
           <label class="field">
             <span class="field__label">${esc(numLabel)}</span>
-            <input class="input" name="num" type="number" min="1" max="9999" step="1" value="${esc(String(item?.num ?? numDefault))}">
+            <input class="input" name="num" type="number" min="0" max="9999" step="1" value="${esc(String(item?.num ?? numDefault))}">
           </label>
           ${extraTop}
         </div>
@@ -774,7 +776,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
       }
       busy(true);
       const err = await onSave({
-        num: Math.max(1, Math.min(9999, Math.round(Number(f.num.value) || 1))),
+        num: Math.max(0, Math.min(9999, Math.round(f.num.value === '' ? 1 : Number(f.num.value) || 0))), // 0 = prologue
         title: st.v[ORIG].title,
         body: st.v[ORIG].body,
         tr,
@@ -867,7 +869,7 @@ window.siteGet = window.siteGet || ((url, o = {}) => (window.SiteFetch
   function historyView(vol, x) {
     return historyOf({
       title: x.title,
-      meta: `<span class="text-meta">${esc(volLabel(vol))} · ${esc(entryLabel(x))}</span>`,
+      meta: `<span class="text-meta">${metaOf(vol, x)}</span>`,
       back: url(vol.id, x.id),
       crumbsList: [{ label: vol.title, href: url(vol.id) }, { label: x.title, href: url(vol.id, x.id) }, { label: t('pn.history') }],
       table: 'pn_revisions', key: 'entry_id', id: x.id,
